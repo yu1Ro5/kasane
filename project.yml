@@ -131,6 +131,7 @@ schemes:
             - KASANEUIRegressionTests/testOverviewSearchKeepsQueryAfterViewingDetail()
             - KASANEUIRegressionTests/testCompletedWorkoutDeletionFlow()
             - KASANEUIRegressionTests/testWorkoutValidationAndCancellationConfirmation()
+            - KASANEUIRegressionTests/testWorkoutSetInputsPlaceCursorAtEndOnFocus()
             - KASANEUIRegressionTests/testWorkoutHistoryEditingEntryPoints()
             - KASANEUIRegressionTests/testWorkoutRepSuggestionsApplyToFocusedInput()
             - KASANEUIRegressionTests/testWorkoutCompletionWithoutImprovementOmitsInsight()
