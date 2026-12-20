@@ -186,6 +186,7 @@ jobs:
               ("workout-history", "Workout — History"),
               ("workout-detail", "Workout — Detail"),
               ("workout-smart-start-history", "Workout — Smart Start"),
+              ("workout-current-exercises", "Workout — Current Exercises"),
               ("workout-exercise-input", "Workout — Exercise Input"),
           ]
           artifact_dir = runner_temp / "ui-screenshot-artifact"

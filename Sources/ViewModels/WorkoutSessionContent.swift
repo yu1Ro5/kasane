@@ -37,6 +37,25 @@ struct WorkoutSessionContent {
         (setEntries(for: exerciseEntry).map(\.order).max() ?? -1) + 1
     }
 
+    /// 保存済みセットと画面のDraftから、表示順のコピー用データを作る。
+    static func copyRecord(
+        name: String,
+        setEntries: [SetEntry],
+        editDrafts: [UUID: SetEntryDraft] = [:],
+        newSetDraft: SetEntryDraft?
+    ) -> WorkoutCopyText.ExerciseRecord {
+        var sets = setEntries.map { set -> WorkoutCopyText.SetRecord in
+            if let draft = editDrafts[set.id] {
+                return .draft(draft)
+            }
+            return .saved(weightKg: set.weightKg, reps: set.reps)
+        }
+        if let newSetDraft {
+            sets.append(.draft(newSetDraft))
+        }
+        return WorkoutCopyText.ExerciseRecord(name: name, sets: sets)
+    }
+
     private static func unique<Model: Identifiable>(_ models: [Model]) -> [Model]
     where Model.ID == UUID {
         var seen = Set<UUID>()
