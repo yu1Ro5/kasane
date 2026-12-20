@@ -4,6 +4,9 @@
   "includePaths": ["project.yml"],
   "timezone": "Asia/Tokyo",
   "schedule": ["* * * * 1"],
+  "dependencyDashboard": {
+    "enabled": true
+  },
   "automerge": false,
   "gitIgnoredAuthors": ["/^41898282\\+github-actions\\[bot\\]@users\\.noreply\\.github\\.com$/"],
   "packageRules": [
