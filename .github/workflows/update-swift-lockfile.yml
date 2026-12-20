@@ -1,0 +1,105 @@
+name: Update Swift lockfile
+
+on:
+  pull_request:
+    branches: [main]
+    paths: [project.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: swift-lockfile-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  LOCKFILE: KASANE.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+
+jobs:
+  resolve:
+    if: >-
+      github.event.pull_request.user.login == 'renovate[bot]' &&
+      github.event.sender.login == 'renovate[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.head_ref, 'renovate/')
+    runs-on: xcode-27
+    timeout-minutes: 15
+    outputs:
+      contents: ${{ steps.lockfile.outputs.contents }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - name: Select Xcode 27
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcode_path="$(find /Applications -maxdepth 1 -type d -name 'Xcode_27*.app' | sort | tail -1)"
+          test -n "$xcode_path"
+          sudo xcode-select --switch "$xcode_path"
+          xcodebuild -version
+
+      - name: Resolve Swift dependencies
+        id: lockfile
+        shell: bash
+        run: |
+          set -euo pipefail
+          brew install xcodegen
+          xcodegen generate
+          xcodebuild -resolvePackageDependencies -project KASANE.xcodeproj -scheme KASANE
+          test -s "$LOCKFILE"
+          if ! git diff --quiet -- "$LOCKFILE"; then
+            contents="$(base64 < "$LOCKFILE" | tr -d '\n')"
+            printf 'contents=%s\n' "$contents" >> "$GITHUB_OUTPUT"
+          fi
+
+  commit:
+    needs: resolve
+    if: needs.resolve.outputs.contents != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      # This job uses the generated lockfile as data and does not check out the PR.
+      - name: Commit the Swift lockfile to the PR branch
+        uses: actions/github-script@v9
+        env:
+          LOCKFILE_CONTENTS: ${{ needs.resolve.outputs.contents }}
+        with:
+          script: |
+            const { number, head } = context.payload.pull_request;
+            const { data: current } = await github.rest.pulls.get({
+              ...context.repo,
+              pull_number: number,
+            });
+            if (current.state !== 'open' || current.head.sha !== head.sha) {
+              core.notice('The pull request changed while dependencies were being resolved.');
+              return;
+            }
+
+            const { createCommitOnBranch: { commit } } = await github.graphql(
+              `mutation ($input: CreateCommitOnBranchInput!) {
+                createCommitOnBranch(input: $input) { commit { url } }
+              }`,
+              {
+                input: {
+                  branch: {
+                    repositoryNameWithOwner: context.payload.repository.full_name,
+                    refName: head.ref,
+                  },
+                  expectedHeadOid: head.sha,
+                  message: { headline: 'Update Swift Package.resolved' },
+                  fileChanges: {
+                    additions: [{
+                      path: process.env.LOCKFILE,
+                      contents: process.env.LOCKFILE_CONTENTS,
+                    }],
+                  },
+                },
+              },
+            );
+            core.info(commit.url);

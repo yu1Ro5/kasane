@@ -1,0 +1,18 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "enabledManagers": ["xcodegen"],
+  "includePaths": ["project.yml"],
+  "timezone": "Asia/Tokyo",
+  "schedule": ["* * * * 1"],
+  "automerge": false,
+  "gitIgnoredAuthors": ["/^41898282\\+github-actions\\[bot\\]@users\\.noreply\\.github\\.com$/"],
+  "packageRules": [
+    {
+      "matchPackageNames": [
+        "!googleads/swift-package-manager-google-mobile-ads",
+        "!googleads/swift-package-manager-google-user-messaging-platform"
+      ],
+      "enabled": false
+    }
+  ]
+}
