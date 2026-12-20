@@ -54,26 +54,34 @@ private struct WorkoutHistoryEditExerciseSection: View {
                     Text(WorkoutSetDisplayFormatter.setNumber(setNumber(for: setDraft.id)))
                 } weight: {
                     HStack(spacing: 4) {
-                        TextField("重量", text: $setDraft.values.weight, prompt: Text("0"))
+                        WorkoutSetTextField(
+                            title: "重量",
+                            text: $setDraft.values.weight,
+                            focusedInput: focusedInput,
+                            focus: .weight(setID: setDraft.id)
+                        )
                             .multilineTextAlignment(.trailing)
                             .monospacedDigit()
                             .accessibilityIdentifier(
                                 "history-edit-weight-input-\(exerciseAccessibilityKey)-\(setDraft.id.uuidString)"
                             )
                             .keyboardType(.decimalPad)
-                            .focused(focusedInput, equals: .weight(setID: setDraft.id))
                         Text("kg")
                             .foregroundStyle(.secondary)
                     }
                 } reps: {
-                    TextField("回数", text: $setDraft.values.reps, prompt: Text("0"))
+                    WorkoutSetTextField(
+                        title: "回数",
+                        text: $setDraft.values.reps,
+                        focusedInput: focusedInput,
+                        focus: .reps(setID: setDraft.id)
+                    )
                         .multilineTextAlignment(.trailing)
                         .monospacedDigit()
                         .accessibilityIdentifier(
                             "history-edit-reps-input-\(exerciseAccessibilityKey)-\(setDraft.id.uuidString)"
                         )
                         .keyboardType(.numberPad)
-                        .focused(focusedInput, equals: .reps(setID: setDraft.id))
                 }
                 .swipeActions {
                     Button("削除", systemImage: "trash", role: .destructive) {
