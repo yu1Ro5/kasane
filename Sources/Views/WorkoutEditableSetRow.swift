@@ -51,14 +51,13 @@ struct WorkoutEditableSetRow<FocusValue: Hashable>: View {
     }
 
     private var weightField: some View {
-        TextField("重量", text: $draft.weight, prompt: Text("0"))
+        WorkoutSetTextField(title: "重量", text: $draft.weight, focusedInput: focusedInput, focus: weightFocus)
             .multilineTextAlignment(.trailing)
             .monospacedDigit()
             .keyboardType(.decimalPad)
             .submitLabel(.next)
             .accessibilityIdentifier(weightIdentifier)
             .accessibilityLabel("セット\(setNumber)の重量kg")
-            .focused(focusedInput, equals: weightFocus)
             .onSubmit { focusedInput.wrappedValue = repsFocus }
             .workoutSetInputStyle(
                 isFocused: focusedInput.wrappedValue == weightFocus,
@@ -67,14 +66,13 @@ struct WorkoutEditableSetRow<FocusValue: Hashable>: View {
     }
 
     private var repsField: some View {
-        TextField("回数", text: $draft.reps, prompt: Text("0"))
+        WorkoutSetTextField(title: "回数", text: $draft.reps, focusedInput: focusedInput, focus: repsFocus)
             .multilineTextAlignment(.trailing)
             .monospacedDigit()
             .keyboardType(.numberPad)
             .submitLabel(.next)
             .accessibilityIdentifier(repsIdentifier)
             .accessibilityLabel("セット\(setNumber)の回数")
-            .focused(focusedInput, equals: repsFocus)
             .onSubmit { onRepsSubmit?() }
             .workoutSetInputStyle(
                 isFocused: focusedInput.wrappedValue == repsFocus,

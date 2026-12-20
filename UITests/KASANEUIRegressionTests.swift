@@ -281,7 +281,55 @@ final class KASANEUIRegressionTests: XCTestCase {
         XCTAssertTrue(app.buttons["中止する"].exists)
     }
 
-    /// 履歴詳細から日付編集とSet編集を開けることを確認する。
+    /// 入力済みの重量・回数を左側から選んでも、末尾から削除できることを確認する。
+    @MainActor
+    func testWorkoutSetInputsPlaceCursorAtEndOnFocus() {
+        let app = launchApp(additionalArguments: ["--fixture", "workout-set-layout"])
+        app.tabBars.buttons["ワークアウト"].tap()
+        app.buttons["current-exercise-\(workoutSeatedRowExerciseID)"].tap()
+
+        let draftWeight = app.textFields["draft-weight-input-\(workoutSeatedRowEntryID)"]
+        let draftReps = app.textFields["draft-reps-input-\(workoutSeatedRowEntryID)"]
+        let backspace = XCUIKeyboardKey.delete.rawValue
+        XCTAssertTrue(draftWeight.waitForExistence(timeout: 10))
+        draftWeight.tap()
+        draftWeight.typeText("32.5")
+        app.buttons["次へ"].tap()
+        draftReps.typeText("123")
+
+        tapLeftSide(of: draftWeight)
+        draftWeight.typeText(backspace)
+        XCTAssertEqual(draftWeight.value as? String, "32.")
+        draftWeight.typeText(backspace)
+        XCTAssertEqual(draftWeight.value as? String, "32")
+
+        tapLeftSide(of: draftWeight)
+        draftWeight.typeText("4")
+        XCTAssertEqual(draftWeight.value as? String, "432")
+
+        tapLeftSide(of: draftReps)
+        draftReps.typeText(backspace)
+        XCTAssertEqual(draftReps.value as? String, "12")
+
+        draftWeight.tap()
+        app.buttons["次へ"].tap()
+        draftReps.typeText(backspace)
+        XCTAssertEqual(draftReps.value as? String, "1")
+        app.buttons["完了"].tap()
+
+        let savedWeight = app.textFields["セット1の重量kg"]
+        let savedReps = app.textFields["セット1の回数"]
+        XCTAssertEqual(savedWeight.value as? String, "40")
+        XCTAssertEqual(savedReps.value as? String, "10")
+        tapLeftSide(of: savedWeight)
+        savedWeight.typeText(backspace)
+        XCTAssertEqual(savedWeight.value as? String, "4")
+        tapLeftSide(of: savedReps)
+        savedReps.typeText(backspace)
+        XCTAssertEqual(savedReps.value as? String, "1")
+    }
+
+    /// 履歴詳細から日付編集とSet編集を開き、重量と回数を末尾から削除できることを確認する。
     @MainActor
     func testWorkoutHistoryEditingEntryPoints() throws {
         let app = launchApp(additionalArguments: ["--fixture", "workout-history"])
@@ -323,13 +371,28 @@ final class KASANEUIRegressionTests: XCTestCase {
                 timeout: 10
             )
         )
-        XCTAssertTrue(
-            app.textFields.matching(
-                NSPredicate(format: "identifier BEGINSWITH %@", "history-edit-weight-input-")
-            ).firstMatch.exists
-        )
+        let weight = app.textFields.matching(
+            NSPredicate(format: "identifier BEGINSWITH %@", "history-edit-weight-input-")
+        ).firstMatch
+        let reps = app.textFields.matching(
+            NSPredicate(format: "identifier BEGINSWITH %@", "history-edit-reps-input-")
+        ).firstMatch
         XCTAssertTrue(app.buttons["保存"].exists)
         XCTAssertTrue(app.buttons["キャンセル"].exists)
+        let backspace = XCUIKeyboardKey.delete.rawValue
+        XCTAssertEqual(weight.value as? String, "40")
+        XCTAssertEqual(reps.value as? String, "10")
+        tapLeftSide(of: weight)
+        weight.typeText(backspace)
+        XCTAssertEqual(weight.value as? String, "4")
+        tapLeftSide(of: reps)
+        reps.typeText(backspace)
+        XCTAssertEqual(reps.value as? String, "1")
+    }
+
+    @MainActor
+    private func tapLeftSide(of field: XCUIElement) {
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5)).tap()
     }
 
     /// 回数候補が回数欄だけに表示され、現在のDraftまたは保存済みSetだけを置換することを確認する。
