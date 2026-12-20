@@ -66,6 +66,33 @@ final class KASANETests: XCTestCase {
         XCTAssertNil(productionError.testFlightDiagnostic)
     }
 
+    func testProductionUnitRequiresVerifiedSandboxDedicatedBuildVersionAndApplicationID() {
+        func resolve(
+            sandbox: Bool = true,
+            verified: Bool = true,
+            dedicated: Bool = true,
+            version: String = AdConfiguration.verificationVersion,
+            appID: String = AdConfiguration.kasaneApplicationID,
+            ci: Bool = false
+        ) -> AdConfigurationResolution {
+            AdConfiguration.resolveDistribution(
+                isSandbox: sandbox, isVerified: verified, verificationBuild: dedicated,
+                version: version, applicationID: appID, isCI: ci
+            )
+        }
+
+        XCTAssertTrue(resolve().productionUnitTestEnabled)
+        XCTAssertFalse(resolve(sandbox: false).productionUnitTestEnabled)
+        XCTAssertEqual(resolve(sandbox: false).mode, .off)
+        XCTAssertFalse(resolve(verified: false).productionUnitTestEnabled)
+        XCTAssertEqual(resolve(verified: false).mode, .off)
+        XCTAssertFalse(resolve(dedicated: false).productionUnitTestEnabled)
+        XCTAssertEqual(resolve(dedicated: false).mode, .googleTest)
+        XCTAssertFalse(resolve(version: "0.1.5").productionUnitTestEnabled)
+        XCTAssertFalse(resolve(appID: "ca-app-pub-3940256099942544~1458002511").productionUnitTestEnabled)
+        XCTAssertFalse(resolve(ci: true).productionUnitTestEnabled)
+    }
+
     private var utcCalendar: Calendar {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(secondsFromGMT: 0) ?? .gmt

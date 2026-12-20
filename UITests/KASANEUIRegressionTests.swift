@@ -8,6 +8,7 @@ final class KASANEUIRegressionTests: XCTestCase {
         XCTAssertTrue(scrollToHittable(labels.firstMatch, in: app))
         XCTAssertEqual(labels.count, 1)
         XCTAssertTrue(app.staticTexts["テストバナー"].isHittable)
+        XCTAssertFalse(app.staticTexts["production-ad-unit-test"].exists)
         app.tabBars.buttons["ワークアウト"].tap()
         XCTAssertFalse(app.staticTexts["overview-ad-label"].exists)
         app.terminate()
@@ -15,6 +16,7 @@ final class KASANEUIRegressionTests: XCTestCase {
         disabledApp.swipeUp()
         disabledApp.swipeUp()
         XCTAssertFalse(disabledApp.staticTexts["overview-ad-label"].exists)
+        XCTAssertFalse(disabledApp.staticTexts["production-ad-unit-test"].exists)
     }
 
     /// フィードバックの外部リンクを設定に追加し、既存のサポート導線も維持する。

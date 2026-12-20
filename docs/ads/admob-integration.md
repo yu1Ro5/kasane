@@ -7,7 +7,7 @@ Issue #235で導入。Issue #236のPhase 1は2026-12-20に公式資料を確認�
 - Google Mobile Ads 13.12.0、UMP 3.1.0をSPMで固定する。公式Package.swiftのGMA側UMP制約は1.1.0以上4.0.0未満で、採用版は範囲内。iOS 26、Swift 6、Xcode 27の既存設定を使用する。
 - 設定の正本はproject.yml。生成したxcodeprojは登録しない。
 - App IDは `Sources/Info.plist` のKASANE専用 `ca-app-pub-6618364445291146~2260915290`。広告ユニットは `LiveAdBannerViewModel.demoAdUnitID` のGoogle公式固定バナー用 `ca-app-pub-3940256099942544/2934735716`。
-- OverviewViewのスクロール末尾に1枠を置く。PR #264でUIKitとSwiftUIの広告表示領域をロード前に320 × 50pt確保する形に変更した。SwiftUI側の枠は読み込み中・失敗時も確保され、TestFlightでは未表示時に診断が加わる。
+- 通常のTestFlightでは概要のスクロール末尾に公式テスト広告を1枠置く。Phase 2検証専用ビルドではその下に手動検証欄を追加する。PR #264でUIKitとSwiftUIの広告表示領域をロード前に320 × 50pt確保する形に変更した。SwiftUI側の枠は読み込み中・失敗時も確保され、TestFlightでは未表示時に診断が加わる。
 - SDKへ渡すのはテストID、表示サイズ、プライバシー設定、空の広告Requestのみ。Workout、HealthKit、種目名、重量、回数、履歴、Stats、Replayは渡さない。
 - 同意フォームのロード後にもタスクのキャンセルを検査する。概要から移動した場合はフォームの提示を中止する。
 
@@ -98,7 +98,7 @@ TestFlight実機では、概要画面末尾のテストバナー表示／同意�
 
 ## Phase 1のTestFlight確認
 
-2026-12-20のローカル検証では、iPhone 18 Pro（iOS 27.2シミュレーター）の概要末尾に、KASANE専用App IDで取得した公式バナーと「Test mode」ラベルが表示された。TestFlight実機での表示は未確認。
+2026-12-20のローカル検証では、iPhone 18 Pro（iOS 27.2シミュレーター）の概要末尾に、KASANE専用App IDで取得した公式バナーと「Test mode」ラベルが表示された。KASANE専用アプリIDを使ったTestFlight実機での表示は、ビルド321で確認したとテスターから報告を受けた。
 
 1. 配布条件を確認したうえで、署名済みのReleaseアーカイブをXcode Organizerから「TestFlight Internal Only」でアップロードする。ビルド番号はXcodeで管理するか、未使用の番号で再アーカイブする。TestFlightの内部テスターに割り当て、iPhoneで対象ビルド番号を確認する。[Appleの配布手順](https://developer.apple.com/documentation/xcode/distributing-your-app-for-beta-testing-and-releases/)
 2. #264で表示を確認したときと同じ端末・ネットワーク・280blocker・iCloudプライベートリレーの状態で起動する。概要末尾で「Googleのテスト広告」と320 × 50ptのバナーを確認する。本番比較の読み込みボタンは無効。専用アプリIDと比較の無効化がPhase 1の差分で、公式バナーの描画、SDK、UMP、診断は#264の実装を使用する。
@@ -106,12 +106,66 @@ TestFlight実機では、概要画面末尾のテストバナー表示／同意�
 4. オフラインでの再起動、必要な地域での同意フォームとプライバシー設定、設定変更後の広告の扱いを確認する。概要のスクロール、Workoutの入力・保存、Replayが使えることも確認する。
 5. 専用アプリIDで失敗が再現した場合は、比較の無効化を維持して `GADApplicationIdentifier` を #264 の `ca-app-pub-3940256099942544~1458002511` に戻した比較ビルドを使う。配布を止める場合はTestFlightから該当ビルドを期限切れにする。#264で複数変更が重なったため、以前の失敗原因は実機の比較結果が出るまで未確定。
 
-## 本番広告ユニットを使う前の条件
+## Phase 2 本番広告ユニットのテスト
 
-- Phase 1の実機確認が完了したら、AdMobの「設定 → テストアプリ」でKASANEの検証専用バージョンを登録し、テストモードをオンにする。公開版と異なるマーケティングバージョンを用意する。Googleの手順はアプリバージョンを指定するため、ビルド番号だけでの隔離に依存しない。対象版がリクエストできる間はテストモードを維持する。テストアプリを削除するとライブ配信が始まり得る。[Googleのテストアプリ設定](https://support.google.com/admob/answer/17080939)
-- Googleの公開SDK資料からは、管理画面のテストモードをリクエスト前に確実に検証するAPIを確認できない。パブリッシャー一致も課金防止には使えない。Phase 2では専用ビルドでのみ比較を有効にし、管理画面で対象バージョンの設定を確認したあとに手動ロードする構成を検討する。同意・幅変更での自動再ロードも遮断する。設定を確認できない間は公式テスト広告を使う。
-- IDFAを登録した実機の認識には、iOS 14.5以降で対象アプリのATT許可が必要とGoogleは説明している。KASANEはATTを要求しない。SDKで端末を限定する場合は、公式デモ広告のリクエストでSDKがログに出すテスト端末識別子を、検証専用ビルドの `MobileAds.shared.requestConfiguration.testDeviceIdentifiers` に最初のリクエストより前に設定する。識別子はリポジトリにも配布版にも含めない。[AdMob管理画面のテスト端末](https://support.google.com/admob/answer/9691433)、[iOS SDKのテスト広告](https://developers.google.com/admob/ios/test-ads)
-- App Store向けは、検証済みproductionの配布判定と明示的なリリース設定の両方を満たす場合だけ、本番ユニットを使用する設計とする。CI・UIテスト優先、同意／初期化失敗時OFFを条件にする。比較用の入力やテスト端末設定は配布モードに持ち込まない。
-- 現行コードはSDK初期化のコールバック完了を記録し、アダプター状態を診断に出す。アダプターの準備状態はリクエストの判定に使っていない。本番配信前に初期化失敗時の遮断と、ロード失敗時に空の枠を折りたたむ挙動を検証する。
-- 公開前に、プライバシーポリシー・App Privacy・実アーカイブのSDKマニフェストと通信、地域別同意、広告の識別・報告手段・年齢適合性、AdMobのストア紐付け・app-ads.txt・審査、実機の成功・失敗時のレイアウトを確認する。[Apple App Privacy](https://developer.apple.com/app-store/app-privacy-details/)、[App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/)、[AdMobのアプリ確認](https://support.google.com/admob/answer/14538460)
-- 本番配信の停止手順は解禁前に決める。アプリ内で即時にリクエストを止める仕組みを用意できない場合は、OFFに戻した修正版を配布する。AdMobの広告ユニット削除はそのユニットからの配信を停止するが、復元できず、インストール済みアプリのリクエスト処理も残る。[Googleの広告ユニット削除手順](https://support.google.com/admob/answer/3125713)
+KASANE専用アプリID `ca-app-pub-6618364445291146~2260915290` と本番バナー広告ユニット `ca-app-pub-6618364445291146/3680895441` を使用する。公式固定サイズテストユニット `ca-app-pub-3940256099942544/2934735716` を比較用に維持する。SDKは Google Mobile Ads 13.12.0 と UMP 3.1.0、バナーは320 × 50pt。
+
+### テストモード方式
+
+| 方式 | 動作と制約 |
+| --- | --- |
+| A. AdMobのテストアプリ | アプリとマーケティングバージョンを指定し、対象バージョンへのAdMob広告をテストモードで配信する。端末IDやATT許可は不要。設定がオフになった場合や対象バージョンを間違えた場合はこの保護が働かない。 |
+| B. GMA SDKのテスト端末設定 | 対象iPhoneでGoogle Mobile Ads SDK自身がログに出す識別子を `testDeviceIdentifiers` に設定する。AdMob管理画面にIDFAを登録する方式は、ATT拒否・未要求時にマッチしない。SDKプロパティの読み戻しで確認できるのは設定値まで。 |
+| C. 両方を使用（採用） | Aを主とし、Bを追加する。管理画面の設定と端末識別子の両方を確認してから、専用ビルドで一度ずつ手動ロードする。 |
+
+[Googleのテストアプリ設定](https://support.google.com/admob/answer/17080939)、
+[テスト方式の比較](https://support.google.com/admob/answer/9388275)、
+[管理画面のテスト端末とATT](https://support.google.com/admob/answer/9691433)、
+[iOS SDKのテスト広告](https://developers.google.com/admob/ios/test-ads)、
+[SDKのリクエスト設定](https://developers.google.com/admob/ios/api/reference/Classes/GADRequestConfiguration)
+
+公開SDKでは管理画面のアプリ単位テストモード、端末識別子のマッチ、受信した広告のテストモードを確実に確認するAPIを確認できなかった。診断はSDKへの設定と、テスターが管理画面で確認した事項や目視したラベルを個別に記録する。SDKが未初期化、UMPが失敗またはリクエスト不可、StoreKitが未検証の場合は本番広告ユニットを使わない。App Store配布は広告OFF。Debug・シミュレーター・通常Releaseには検証用のコンパイル条件が成立せず、CI・UIテストでも本番広告ユニットを使えない。[AppleのStoreKit配布環境](https://developer.apple.com/documentation/storekit/apptransaction/environment)、[AppleのTestFlightとsandbox](https://developer.apple.com/documentation/storekit/testing-in-app-purchases-with-sandbox)
+
+### 管理画面と配布の準備
+
+1. AdMobの「設定 → テストアプリ」で、KASANEの検証専用マーケティングバージョン `0.1.6` を登録して Test mode をオンにする。この番号を公開版に使用しない。番号がすでに公開用に割り当てられている場合は、登録前に専用番号を選び直し、`project.yml` と `AdConfiguration.verificationVersion` を合わせる。[Appleのマーケティングバージョン](https://developer.apple.com/documentation/bundleresources/information-property-list/cfbundleshortversionstring)
+2. AdMobの「アプリ → KASANE → 広告ユニット → 対象バナー → 詳細設定」で「自動更新」を無効にする。対象ユニットはAdMob Networkのみで検証し、第三者メディエーションが有効ならロードを見送る。SDKの自動更新は表示中のバナーに作用するため、アプリ側の手動ロード制御と併せて管理画面で無効にする。[自動更新の設定](https://support.google.com/admob/answer/3245199)、[iOSバナーの更新](https://developers.google.com/admob/ios/banner)
+3. `xcodegen generate` を実行する。Xcodeの「Edit Scheme → Archive → Build Configuration」で `AdMobVerification` を選び、署名付きでアーカイブする。CLIでアーカイブする場合は、`NNN` を未使用のビルド番号に置き換える。
+
+   ```sh
+   xcodebuild -project KASANE.xcodeproj -scheme KASANE \
+     -configuration AdMobVerification -destination 'generic/platform=iOS' \
+     -archivePath /tmp/KASANE-AdMobVerification.xcarchive \
+     CURRENT_PROJECT_VERSION=NNN archive
+   ```
+
+4. アーカイブ内の `KASANE.app/Info.plist` で `CFBundleShortVersionString` が `0.1.6`、`CFBundleVersion` が対象番号、`GADApplicationIdentifier` が専用アプリIDであることを確認する。
+5. Xcode Organizerで「TestFlight Internal Only」としてアップロードし、検証担当者だけの内部グループに割り当てる。通常のTestFlightやApp Store向けのアーカイブには `Release` を使用する。[Appleの配布手順](https://developer.apple.com/documentation/xcode/distributing-your-app-for-beta-testing-and-releases/)、[内部テスターの追加](https://developer.apple.com/help/app-store-connect/test-a-beta-version/add-internal-testers)
+
+### iPhoneでの検証
+
+1. Phase 1の実機表示を確認済みであることを確認する。Macのコンソールで接続した同じiPhoneのKASANEを監視し、Google Mobile Ads SDKが公式テスト広告の初回リクエストで出す `testDeviceIdentifiers` の値を控える。専用版でログを取得できない場合は、同じiPhoneで公式ユニットだけを使う通常のTestFlight版、またはこのリポジトリのDebug版を `--enable-admob-test-banner` で起動して確認する。ログが取れない場合は作業を止める。IDFA、UMPのデバッグ識別子、他端末の値は使わない。
+2. TestFlightで専用バージョンと対象ビルド番号を確認してインストールする。概要末尾で公式テスト広告の状態と「本番広告ユニットのテスト」を確認する。端末識別子を入力し、AdMobの対象バージョンの Test mode と対象ユニットの自動更新設定を再確認してチェックを入れる。識別子はアプリ内で永続化せず、診断やGitにも含めない。
+3. 「テスト広告を読み込む」を1回押す。成功時は広告上部の「Test mode」を目視し、ラベル確認ボタンを押して「診断情報をコピー」で記録する。ラベルがない場合は広告をタップせず、直ちに「検証を停止」を押す。広告のタップ操作は実装でも無効にしている。第三者の広告にはラベルが出ない場合があるため、ラベルなしの表示を成功として扱わない。
+4. 失敗時も診断をコピーする。原因の確認後に手動で再試行できる。診断にはバージョン・ビルド、StoreKit、許可条件、SDK設定の有無、UMP、SDK初期化・アダプター、リクエスト時刻、レスポンス、エラーコード、Response ID、所要時間、表示サイズが含まれる。ロード前やレスポンスがない失敗では取得できない項目がある。
+5. 幅変更、他画面への遷移、バックグラウンド復帰、通信復帰、プライバシー設定の再提示で本番ユニットが自動ロードされないことを確認する。プライバシー設定を開いた時点で検証バナーは破棄される。停止後もバナーが消え、同じ概要画面のセッションでは再ロードできないことを確認する。概要、Workoutの入力・保存、Replay、Dynamic Type、Dark Modeも確認する。画面確認用に、ロード前と成功時または失敗時の診断のスクリーンショットを記録する。
+
+### ローカルで確認した表示
+
+iPhone 18 Pro（iOS 27.2シミュレーター）のDebugビルドで、Google公式固定サイズバナーと「Test mode」を概要末尾に確認した。本番広告ユニットの実リクエストと検証専用パネルの実機表示は、署名済みの内部TestFlight版で確認する。
+
+### 停止、切り戻し、残存リスク
+
+「検証を停止」でアプリがバナーを破棄する。遷移・バックグラウンド復帰・通信復帰で、使い終えたロード操作は再実行されない。発行済みのリクエストの取り消しは保証できない。SDKに設定した端末識別子はアプリのプロセス終了まで維持される。
+
+検証を終了する場合は、各端末で停止してアプリを終了し、専用ビルドをアンインストールする。TestFlightで専用ビルドを期限切れにし、必要に応じて通常ReleaseのTestFlight版に戻す。旧検証ビルドからリクエストされる可能性がある間は、AdMobのテストモードと自動更新OFFを維持する。テストアプリを解除すると対象バージョンにライブ配信され得るため、運用側で旧ビルドが使われなくなったことを確認してから解除する。TestFlightの期限切れ操作だけで進行中の通信が即時停止したとは判断しない。
+
+### Phase 3に残す作業
+
+- App Store向けの明示的な有効化と停止・切り戻し手段、SDK初期化失敗時の取り扱いを設計する。
+- 地域別同意、プライバシーポリシー、App Privacy、実アーカイブのSDKマニフェストと通信、広告の識別・報告手段・年齢適合性を照合する。
+- AdMobとストアの紐付け、app-ads.txt、アプリと広告ユニットの審査、実機レイアウトとロード失敗時の動作を確認する。
+
+[Apple App Privacy](https://developer.apple.com/app-store/app-privacy-details/)、
+[App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/)、
+[AdMobのアプリ確認](https://support.google.com/admob/answer/14538460)
