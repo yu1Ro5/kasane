@@ -71,7 +71,7 @@ final class KASANETests: XCTestCase {
             sandbox: Bool = true,
             verified: Bool = true,
             dedicated: Bool = true,
-            version: String = AdConfiguration.verificationVersion,
+            version: String = "0.1.5",
             appID: String = AdConfiguration.kasaneApplicationID,
             ci: Bool = false
         ) -> AdConfigurationResolution {
@@ -88,7 +88,8 @@ final class KASANETests: XCTestCase {
         XCTAssertEqual(resolve(verified: false).mode, .off)
         XCTAssertFalse(resolve(dedicated: false).productionUnitTestEnabled)
         XCTAssertEqual(resolve(dedicated: false).mode, .googleTest)
-        XCTAssertFalse(resolve(version: "0.1.5").productionUnitTestEnabled)
+        XCTAssertFalse(resolve(version: "0.1.4").productionUnitTestEnabled)
+        XCTAssertFalse(resolve(version: "0.1.6").productionUnitTestEnabled)
         XCTAssertFalse(resolve(appID: "ca-app-pub-3940256099942544~1458002511").productionUnitTestEnabled)
         XCTAssertFalse(resolve(ci: true).productionUnitTestEnabled)
     }

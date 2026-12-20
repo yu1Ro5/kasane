@@ -128,19 +128,19 @@ KASANE専用アプリID `ca-app-pub-6618364445291146~2260915290` と本番バナ
 
 ### 管理画面と配布の準備
 
-1. AdMobの「設定 → テストアプリ」で、KASANEの検証専用マーケティングバージョン `0.1.6` を登録して Test mode をオンにする。この番号を公開版に使用しない。番号がすでに公開用に割り当てられている場合は、登録前に専用番号を選び直し、`project.yml` と `AdConfiguration.verificationVersion` を合わせる。[Appleのマーケティングバージョン](https://developer.apple.com/documentation/bundleresources/information-property-list/cfbundleshortversionstring)
-2. AdMobの「アプリ → KASANE → 広告ユニット → 対象バナー → 詳細設定」で「自動更新」を無効にする。対象ユニットはAdMob Networkのみで検証し、第三者メディエーションが有効ならロードを見送る。SDKの自動更新は表示中のバナーに作用するため、アプリ側の手動ロード制御と併せて管理画面で無効にする。[自動更新の設定](https://support.google.com/admob/answer/3245199)、[iOSバナーの更新](https://developers.google.com/admob/ios/banner)
-3. `xcodegen generate` を実行する。Xcodeの「Edit Scheme → Archive → Build Configuration」で `AdMobVerification` を選び、署名付きでアーカイブする。CLIでアーカイブする場合は、`NNN` を未使用のビルド番号に置き換える。
+1. AdMobの「設定 → テストアプリ」で、KASANEのマーケティングバージョン `0.1.5` を登録して Test mode をオンにする。公開中の `0.1.4` は対象に含めない。将来 App Store 向けに `0.1.5` を使う場合は、検証を終了し、後述の停止・切り戻し手順に従って AdMob 側の設定を整理してから公開する。[Appleのマーケティングバージョン](https://developer.apple.com/documentation/bundleresources/information-property-list/cfbundleshortversionstring)
+2. AdMobの「アプリ → KASANE → 広告ユニット → 対象バナー → 詳細設定」で「自動更新」を無効にする。対象ユニットはAdMob Networkのみで検証し、第三者メディエーションが有効ならロードを見送る。[自動更新の設定](https://support.google.com/admob/answer/3245199)、[iOSバナーの更新](https://developers.google.com/admob/ios/banner)
 
-   ```sh
-   xcodebuild -project KASANE.xcodeproj -scheme KASANE \
-     -configuration AdMobVerification -destination 'generic/platform=iOS' \
-     -archivePath /tmp/KASANE-AdMobVerification.xcarchive \
-     CURRENT_PROJECT_VERSION=NNN archive
-   ```
+### Xcode Cloudによる内部TestFlight配信
 
-4. アーカイブ内の `KASANE.app/Info.plist` で `CFBundleShortVersionString` が `0.1.6`、`CFBundleVersion` が対象番号、`GADApplicationIdentifier` が専用アプリIDであることを確認する。
-5. Xcode Organizerで「TestFlight Internal Only」としてアップロードし、検証担当者だけの内部グループに割り当てる。通常のTestFlightやApp Store向けのアーカイブには `Release` を使用する。[Appleの配布手順](https://developer.apple.com/documentation/xcode/distributing-your-app-for-beta-testing-and-releases/)、[内部テスターの追加](https://developer.apple.com/help/app-store-connect/test-a-beta-version/add-internal-testers)
+PRのマージ前に、App Store Connectの「KASANE → Xcode Cloud → Workflows」で既存の内部TestFlight配信用ワークフローを編集する。
+
+1. Start ConditionsのBranch Changesで、`main` へのマージを含むブランチ更新が対象になっていることを確認する。
+2. ActionsのArchiveで、プラットフォームをiOS、スキームを既存の `KASANE` に設定する。Deployment Preparationは **TestFlight (Internal Testing Only)** を選ぶ。この設定で作成されたビルドはApp Store公開に使用できない。[AppleのArchiveアクションの設定](https://developer.apple.com/documentation/Xcode/Configuring-Your-Xcode-Cloud-Workflow-s-Actions)
+3. Post-ActionsのTestFlight Internal Testingで、検証担当者だけの内部グループを指定する。[内部テスターの追加](https://developer.apple.com/help/app-store-connect/test-a-beta-version/add-internal-testers)
+4. マージ後、Xcode Cloudのログで `KASANE` スキームのArchiveが `AdMobVerification` で成功したことを確認する。TestFlightではバージョン `0.1.5`、Xcode Cloudのビルド番号、内部グループを照合する。検証版と通常版は同じバージョン番号なので、インストール前にビルド番号まで確認する。
+
+Phase 2の間は、`project.yml` で既存の `KASANE` スキームのArchiveに `AdMobVerification` を指定する。App Store向けの配信設定は、検証終了後にArchiveを `Release` に戻した変更が `main` に入ってから使用する。GitHub Actionsは引き続き品質確認を担当する。
 
 ### iPhoneでの検証
 
@@ -158,7 +158,7 @@ iPhone 18 Pro（iOS 27.2シミュレーター）のDebugビルドで、Google公
 
 「検証を停止」でアプリがバナーを破棄する。遷移・バックグラウンド復帰・通信復帰で、使い終えたロード操作は再実行されない。発行済みのリクエストの取り消しは保証できない。SDKに設定した端末識別子はアプリのプロセス終了まで維持される。
 
-検証を終了する場合は、各端末で停止してアプリを終了し、専用ビルドをアンインストールする。TestFlightで専用ビルドを期限切れにし、必要に応じて通常ReleaseのTestFlight版に戻す。旧検証ビルドからリクエストされる可能性がある間は、AdMobのテストモードと自動更新OFFを維持する。テストアプリを解除すると対象バージョンにライブ配信され得るため、運用側で旧ビルドが使われなくなったことを確認してから解除する。TestFlightの期限切れ操作だけで進行中の通信が即時停止したとは判断しない。
+検証を終了する場合は、`project.yml` の `schemes.KASANE.archive.config` を `Release` に戻して `main` にマージする。以降は既存の内部配信用ワークフローで `Release` が自動配信される。各端末で停止してアプリを終了し、専用ビルドをアンインストールする。TestFlightで専用ビルドを期限切れにし、必要に応じて通常ReleaseのTestFlight版に戻す。旧検証ビルドからリクエストされる可能性がある間は、AdMobのテストモードと自動更新OFFを維持する。テストアプリを解除すると対象バージョンにライブ配信され得るため、運用側で旧ビルドが使われなくなったことを確認してから解除する。TestFlightの期限切れ操作だけで進行中の通信が即時停止したとは判断しない。
 
 ### Phase 3に残す作業
 
