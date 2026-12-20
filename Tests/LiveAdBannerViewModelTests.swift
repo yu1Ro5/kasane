@@ -7,6 +7,18 @@ struct LiveAdBannerViewModelTests {
     private let adUnitID = "ca-app-pub-1234567890123456/9876543210"
 
     @Test
+    func defaultConfigurationBlocksManualLoadForMatchingPublisher() {
+        let model = LiveAdBannerViewModel(applicationID: "ca-app-pub-1234567890123456~1234567890")
+        model.adUnitInput = adUnitID
+        model.updateAvailability(width: 320, mayLoadBanner: true)
+        #expect(!model.showsInvalidAdUnit)
+        #expect(!model.canLoad)
+        model.load()
+        model.updateAvailability(width: 400, mayLoadBanner: true)
+        #expect(model.request == nil)
+    }
+
+    @Test
     func validatesBannerUnitForConfiguredPublisher() {
         let model = makeModel()
         for invalid in [
@@ -21,12 +33,14 @@ struct LiveAdBannerViewModelTests {
         model.load()
         #expect(model.request?.adUnitID == adUnitID)
 
-        let missingAppID = LiveAdBannerViewModel(applicationID: nil)
+        let missingAppID = LiveAdBannerViewModel(applicationID: nil, comparisonEnabled: true)
         missingAppID.updateAvailability(width: 320, mayLoadBanner: true)
         missingAppID.adUnitInput = adUnitID
         #expect(!missingAppID.canLoad)
 
-        let demo = LiveAdBannerViewModel(applicationID: "ca-app-pub-3940256099942544~1458002511")
+        let demo = LiveAdBannerViewModel(
+            applicationID: "ca-app-pub-3940256099942544~1458002511", comparisonEnabled: true
+        )
         demo.updateAvailability(width: 320, mayLoadBanner: true)
         demo.adUnitInput = LiveAdBannerViewModel.demoAdUnitID
         #expect(!demo.canLoad)
@@ -92,7 +106,9 @@ struct LiveAdBannerViewModelTests {
     }
 
     private func makeModel() -> LiveAdBannerViewModel {
-        let model = LiveAdBannerViewModel(applicationID: "ca-app-pub-1234567890123456~1234567890")
+        let model = LiveAdBannerViewModel(
+            applicationID: "ca-app-pub-1234567890123456~1234567890", comparisonEnabled: true
+        )
         model.updateAvailability(width: 320, mayLoadBanner: true)
         model.adUnitInput = adUnitID
         return model
