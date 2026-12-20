@@ -12,7 +12,7 @@ struct AdConfigurationResolution {
 enum AdConfiguration: Equatable {
     case off, stub, googleTest
 
-    static let verificationVersion = "0.1.6"
+    static let verificationVersion = "0.1.5"
     static let kasaneApplicationID = "ca-app-pub-6618364445291146~2260915290"
 
     private static var isVerificationBuild: Bool {

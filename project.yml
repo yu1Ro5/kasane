@@ -57,12 +57,8 @@ targets:
         CODE_SIGN_ENTITLEMENTS: Sources/KASANE.entitlements
       configs:
         AdMobVerification:
-          MARKETING_VERSION: "0.1.6"
+          MARKETING_VERSION: "0.1.5"
           SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) ADMOB_PRODUCTION_UNIT_TEST"
-    scheme:
-      testTargets:
-        - KASANETests
-        - KASANEUITests
 
   KASANETests:
     type: bundle.unit-test
@@ -97,6 +93,17 @@ targets:
         SKIP_INSTALL: YES
 
 schemes:
+  KASANE:
+    build:
+      targets:
+        KASANE: all
+    test:
+      targets:
+        - KASANETests
+        - KASANEUITests
+    archive:
+      config: AdMobVerification
+
   KASANESmoke:
     build:
       targets:
