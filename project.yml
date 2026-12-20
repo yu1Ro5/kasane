@@ -102,13 +102,6 @@ schemes:
         - KASANETests
         - KASANEUITests
     archive:
-      config: Release
-
-  KASANEAdMobVerification:
-    build:
-      targets:
-        KASANE: [archive]
-    archive:
       config: AdMobVerification
 
   KASANESmoke:
