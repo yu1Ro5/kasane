@@ -44,8 +44,8 @@ struct AdBannerView: View {
                             .font(.subheadline.weight(.semibold))
                             .accessibilityAddTraits(.isHeader)
                     }
-                    AdaptiveBanner(
-                        width: width, testFlightDiagnostic: testFlightDiagnostic,
+                    FixedBanner(
+                        testFlightDiagnostic: testFlightDiagnostic,
                         consentLines: consent.diagnosticLines
                     )
                     .id(width)
@@ -91,8 +91,8 @@ struct AdBannerView: View {
                     .font(.footnote)
             }
             if let request = liveBanner.request {
-                AdaptiveBanner(
-                    width: request.width, testFlightDiagnostic: testFlightDiagnostic,
+                FixedBanner(
+                    testFlightDiagnostic: testFlightDiagnostic,
                     consentLines: consent.diagnosticLines, adUnitID: request.adUnitID
                 ) { result in
                     liveBanner.receiveLoadResult(result, for: request)
@@ -151,8 +151,7 @@ struct AdDebugPanel: View {
     }
 }
 
-private struct AdaptiveBanner: View {
-    let width: CGFloat
+private struct FixedBanner: View {
     let testFlightDiagnostic: String?
     let consentLines: [String]
     var adUnitID = LiveAdBannerViewModel.demoAdUnitID
@@ -164,10 +163,10 @@ private struct AdaptiveBanner: View {
         VStack(alignment: .leading, spacing: 6) {
             if height > 0 { adLabel }
             GoogleBanner(
-                width: width, adUnitID: adUnitID, collectsDiagnostics: testFlightDiagnostic != nil,
+                adUnitID: adUnitID, collectsDiagnostics: testFlightDiagnostic != nil,
                 height: $height, bannerDiagnostics: $bannerDiagnostics, onLoadResult: onLoadResult
             )
-            .frame(width: width, height: height)
+            .frame(width: AdSizeBanner.size.width, height: AdSizeBanner.size.height)
             .clipped()
             .accessibilityHidden(height == 0)
             .allowsHitTesting(height > 0)
@@ -179,7 +178,6 @@ private struct AdaptiveBanner: View {
 }
 
 private struct GoogleBanner: UIViewRepresentable {
-    let width: CGFloat
     let adUnitID: String
     let collectsDiagnostics: Bool
     @Binding var height: CGFloat
@@ -187,13 +185,13 @@ private struct GoogleBanner: UIViewRepresentable {
     let onLoadResult: ((LiveAdBannerViewModel.LoadResult) -> Void)?
 
     func makeUIView(context: Context) -> BannerView {
-        let maxHeight: CGFloat = 60
-        let banner = BannerView(adSize: inlineAdaptiveBanner(width: width, maxHeight: maxHeight))
+        let banner = BannerView(adSize: AdSizeBanner)
+        banner.frame = CGRect(origin: .zero, size: AdSizeBanner.size)
         banner.adUnitID = adUnitID
         banner.delegate = context.coordinator
         let canRequestAds = ConsentInformation.shared.canRequestAds
         context.coordinator.prepareDiagnostics(
-            for: banner, width: width, maxHeight: maxHeight, canRequestAds: canRequestAds
+            for: banner, canRequestAds: canRequestAds
         )
         if canRequestAds {
             banner.load(Request())
@@ -230,7 +228,7 @@ private struct GoogleBanner: UIViewRepresentable {
             _bannerDiagnostics = bannerDiagnostics
         }
 
-        func prepareDiagnostics(for banner: BannerView, width: CGFloat, maxHeight: CGFloat, canRequestAds: Bool) {
+        func prepareDiagnostics(for banner: BannerView, canRequestAds: Bool) {
             guard collectsDiagnostics else { return }
             let sdk = MobileAds.shared
             let version = sdk.versionNumber
@@ -241,8 +239,8 @@ private struct GoogleBanner: UIViewRepresentable {
                 "GMA app ID: \(applicationID ?? "missing")",
                 "UMP at load: canRequestAds=\(canRequestAds), consentStatus=\(consent.consentStatus), privacyOptions=\(consent.privacyOptionsRequirementStatus)",
                 "Banner ad unit: \(banner.adUnitID ?? "missing")",
-                "Banner format: inline adaptive, width=\(width) pt, maxHeight=\(maxHeight) pt",
-                "Banner before load: attached=\(banner.window != nil), rootViewController set=\(banner.rootViewController != nil)",
+                "Banner format: fixed, 320 × 50 pt",
+                "Banner before load: bounds=\(banner.bounds.size), attached=\(banner.window != nil), rootViewController set=\(banner.rootViewController != nil)",
             ]
             for (name, adapter) in sdk.initializationStatus.adapterStatusesByClassName.sorted(by: { $0.key < $1.key }) {
                 requestLines.append(

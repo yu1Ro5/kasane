@@ -4,7 +4,7 @@ import Observation
 @MainActor
 @Observable
 final class LiveAdBannerViewModel {
-    static let demoAdUnitID = "ca-app-pub-3940256099942544/2435281174"
+    static let demoAdUnitID = "ca-app-pub-3940256099942544/2934735716"
 
     struct Request: Hashable {
         let id = UUID()
