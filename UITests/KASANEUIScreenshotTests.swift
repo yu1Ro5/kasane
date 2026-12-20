@@ -65,6 +65,10 @@ final class KASANEUIScreenshotTests: XCTestCase {
         XCTAssertTrue(scrollToHittable(reuse, in: app))
         reuse.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.7)).tap()
         XCTAssertTrue(app.staticTexts["今回のワークアウト"].waitForExistence(timeout: 10))
+        let workoutCopy = app.buttons["workout-copy-session"]
+        XCTAssertTrue(workoutCopy.exists)
+        XCTAssertFalse(workoutCopy.isEnabled)
+        addScreenshot(named: "workout-current-exercises", of: app)
 
         let currentExercise = app.buttons.matching(
             NSPredicate(format: "identifier BEGINSWITH %@", "current-exercise-")
@@ -76,6 +80,9 @@ final class KASANEUIScreenshotTests: XCTestCase {
             NSPredicate(format: "identifier BEGINSWITH %@", "draft-weight-input-")
         ).firstMatch
         XCTAssertTrue(weightInput.waitForExistence(timeout: 10))
+        let exerciseCopy = app.buttons["workout-copy-exercise"]
+        XCTAssertTrue(exerciseCopy.exists)
+        XCTAssertFalse(exerciseCopy.isEnabled)
         addScreenshot(named: "workout-exercise-input", of: app)
     }
 
