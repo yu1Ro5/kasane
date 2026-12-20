@@ -22,12 +22,15 @@ final class LiveAdBannerViewModel {
     private(set) var width: CGFloat = 0
 
     private let publisher: Substring?
+    private let comparisonEnabled: Bool
     private var mayLoadBanner = false
     private var selectedAdUnitID: String?
     private var loadResult: LoadResult?
 
-    init(applicationID: String?) {
+    // Keep the TestFlight comparison closed until a separate test-mode gate is in place.
+    init(applicationID: String?, comparisonEnabled: Bool = false) {
         publisher = applicationID?.split(separator: "~").first
+        self.comparisonEnabled = comparisonEnabled
     }
 
     var showsInvalidAdUnit: Bool {
@@ -35,7 +38,7 @@ final class LiveAdBannerViewModel {
     }
 
     var canLoad: Bool {
-        guard mayLoadBanner, width > 0, let adUnitID = validatedAdUnitID else { return false }
+        guard comparisonEnabled, mayLoadBanner, width > 0, let adUnitID = validatedAdUnitID else { return false }
         return adUnitID != selectedAdUnitID || loadResult == .failed
     }
 
