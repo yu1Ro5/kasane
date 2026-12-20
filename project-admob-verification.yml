@@ -1,0 +1,7 @@
+include:
+  - path: project.yml
+
+schemes:
+  KASANE:
+    archive:
+      config: AdMobVerification

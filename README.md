@@ -51,6 +51,8 @@ GitHub Actionsは、Build、Unit Test、UI Test、Screenshotなどの品質確�
 
 TestFlightへのリリースはXcode Cloudが担当します。Xcode Cloudでは`ci_scripts/ci_post_clone.sh`を実行してXcodeGenから`KASANE.xcodeproj`を生成し、Archive、Code Signing、TestFlight Internal Testingへの配布を行います。
 
+AdMob Phase 2の内部TestFlight配信に使うワークフローの設定は、[AdMobの運用手順](docs/ads/admob-integration.md#xcode-cloudによる内部testflight配信)を参照してください。
+
 ## リポジトリ構成
 
 - `Sources/App/`: アプリのエントリーポイントと依存関係の構築
