@@ -222,7 +222,7 @@ jobs:
           PY
 
       - name: Upload App Store screenshots
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: app-store-screenshots
           path: ${{ runner.temp }}/app-store-screenshots/*.png
