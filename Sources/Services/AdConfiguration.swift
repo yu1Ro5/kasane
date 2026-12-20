@@ -6,10 +6,22 @@ struct AdConfigurationResolution {
     /// Non-nil only for a verified (or plausibly identified) TestFlight install.
     /// Production App Store installs must never render diagnostic UI.
     let testFlightDiagnostic: String?
+    var productionUnitTestEnabled = false
 }
 
 enum AdConfiguration: Equatable {
     case off, stub, googleTest
+
+    static let verificationVersion = "0.1.6"
+    static let kasaneApplicationID = "ca-app-pub-6618364445291146~2260915290"
+
+    private static var isVerificationBuild: Bool {
+        #if ADMOB_PRODUCTION_UNIT_TEST && !DEBUG && !targetEnvironment(simulator)
+            true
+        #else
+            false
+        #endif
+    }
 
     static func current() async -> Self {
         await currentWithDiagnostics().mode
@@ -31,7 +43,11 @@ enum AdConfiguration: Equatable {
                 case .verified(let transaction):
                     return resolveDistribution(
                         isSandbox: transaction.environment == .sandbox,
-                        isVerified: true
+                        isVerified: true,
+                        verificationBuild: isVerificationBuild,
+                        version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+                        applicationID: Bundle.main.object(forInfoDictionaryKey: "GADApplicationIdentifier") as? String,
+                        isCI: ProcessInfo.processInfo.environment["CI"] != nil
                     )
                 case .unverified(let transaction, let error):
                     return resolveDistribution(
@@ -56,14 +72,21 @@ enum AdConfiguration: Equatable {
     static func resolveDistribution(
         isSandbox: Bool,
         isVerified: Bool,
-        reason: String? = nil
+        reason: String? = nil,
+        verificationBuild: Bool = false,
+        version: String? = nil,
+        applicationID: String? = nil,
+        isCI: Bool = false
     ) -> AdConfigurationResolution {
         guard isSandbox else {
             return AdConfigurationResolution(mode: .off, testFlightDiagnostic: nil)
         }
         if isVerified {
             return AdConfigurationResolution(
-                mode: .googleTest, testFlightDiagnostic: "StoreKit: TestFlight / sandbox (verified)"
+                mode: .googleTest,
+                testFlightDiagnostic: "StoreKit: TestFlight / sandbox (verified)",
+                productionUnitTestEnabled: verificationBuild && version == verificationVersion
+                    && applicationID == kasaneApplicationID && !isCI
             )
         }
         return AdConfigurationResolution(

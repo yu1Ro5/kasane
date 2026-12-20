@@ -4,113 +4,102 @@ import Testing
 
 @MainActor
 struct LiveAdBannerViewModelTests {
-    private let adUnitID = "ca-app-pub-1234567890123456/9876543210"
-
     @Test
-    func defaultConfigurationBlocksManualLoadForMatchingPublisher() {
-        let model = LiveAdBannerViewModel(applicationID: "ca-app-pub-1234567890123456~1234567890")
-        model.adUnitInput = adUnitID
-        model.updateAvailability(width: 320, mayLoadBanner: true)
-        #expect(!model.showsInvalidAdUnit)
-        #expect(!model.canLoad)
+    func requiresAvailabilityConsoleConfirmationAndSDKIdentifier() {
+        let model = LiveAdBannerViewModel()
         model.load()
-        model.updateAvailability(width: 400, mayLoadBanner: true)
         #expect(model.request == nil)
-    }
-
-    @Test
-    func validatesBannerUnitForConfiguredPublisher() {
-        let model = makeModel()
-        for invalid in [
-            "", "ca-app-pub-1234567890123456~9876543210", "ca-app-pub-1/2", "ca-app-pub-1234567890123456/abc",
-        ] {
-            model.adUnitInput = invalid
-            #expect(!model.canLoad)
-            model.load()
-            #expect(model.request == nil)
-        }
-        model.adUnitInput = " \(adUnitID)\n"
+        model.updateAvailability(true)
+        model.consoleSettingsConfirmed = true
+        model.deviceIdentifier = "00000000-0000-0000-0000-000000000000"
         model.load()
-        #expect(model.request?.adUnitID == adUnitID)
+        #expect(model.request == nil)
 
-        let missingAppID = LiveAdBannerViewModel(applicationID: nil, comparisonEnabled: true)
-        missingAppID.updateAvailability(width: 320, mayLoadBanner: true)
-        missingAppID.adUnitInput = adUnitID
-        #expect(!missingAppID.canLoad)
-
-        let demo = LiveAdBannerViewModel(
-            applicationID: "ca-app-pub-3940256099942544~1458002511", comparisonEnabled: true
-        )
-        demo.updateAvailability(width: 320, mayLoadBanner: true)
-        demo.adUnitInput = LiveAdBannerViewModel.demoAdUnitID
-        #expect(!demo.canLoad)
+        model.deviceIdentifier = String(repeating: "a", count: 32)
+        model.consoleSettingsConfirmed = false
+        model.load()
+        #expect(model.request == nil)
+        model.consoleSettingsConfirmed = true
+        model.load()
+        #expect(model.request != nil)
     }
 
     @Test
-    func preventsDuplicateLoadsWhileLoadingAndAfterSuccess() throws {
+    func issuesExactlyOneLoadAuthorizationPerManualAttempt() throws {
         let model = makeModel()
         model.load()
         let request = try #require(model.request)
-        #expect(!model.canLoad)
+        #expect(model.consume(request) == model.deviceIdentifier)
+        #expect(model.consume(request) == nil)
+        model.updateAvailability(true)
         model.load()
         #expect(model.request == request)
-
-        model.receiveLoadResult(.loaded, for: request)
+        #expect(model.consume(request) == nil)
+        model.record(["loaded"], result: .loaded, for: request)
+        model.confirmLabel()
+        #expect(model.labelConfirmed)
         #expect(!model.canLoad)
-        model.load()
-        #expect(model.request == request)
     }
 
     @Test
-    func retriesFailureAndIgnoresBothResultsFromPreviousAttempt() throws {
+    func allowsManualRetryAfterFailureAndIgnoresStaleResults() throws {
         let model = makeModel()
         model.load()
         let failed = try #require(model.request)
-        model.receiveLoadResult(.failed, for: failed)
+        model.record(["error"], result: .failed, for: failed)
+        #expect(model.diagnostics == ["error"])
         #expect(model.canLoad)
-
         model.load()
         let retry = try #require(model.request)
-        #expect(retry.adUnitID == failed.adUnitID)
         #expect(retry != failed)
-        model.receiveLoadResult(.failed, for: failed)
-        #expect(!model.canLoad)
-        model.receiveLoadResult(.failed, for: retry)
-        model.receiveLoadResult(.loaded, for: failed)
-        #expect(model.canLoad)
+        model.record(["stale success"], result: .loaded, for: failed)
+        #expect(model.loadResult == nil)
+        #expect(model.consume(failed) == nil)
+        #expect(model.consume(retry) != nil)
     }
 
     @Test
-    func replacesRequestWhenWidthOrConsentChanges() throws {
+    func availabilityRecoveryAndNavigationNeverRestoreAnAttempt() throws {
         let model = makeModel()
         model.load()
-        let original = try #require(model.request)
-        model.receiveLoadResult(.failed, for: original)
+        let request = try #require(model.request)
 
-        model.updateAvailability(width: 400, mayLoadBanner: true)
-        let resized = try #require(model.request)
-        #expect(resized.width == 400)
-        #expect(resized != original)
-        model.receiveLoadResult(.failed, for: original)
-        #expect(!model.canLoad)
-
-        model.updateAvailability(width: 400, mayLoadBanner: false)
+        model.updateAvailability(false)
         #expect(model.request == nil)
-        #expect(!model.canLoad)
-        model.receiveLoadResult(.failed, for: resized)
-        model.updateAvailability(width: 400, mayLoadBanner: true)
-        let resumed = try #require(model.request)
-        #expect(resumed != resized)
-        model.receiveLoadResult(.failed, for: resized)
+        #expect(model.consume(request) == nil)
+        model.updateAvailability(true)
+        #expect(model.request == nil)
+        #expect(model.canLoad)
+
+        model.load()
+        let next = try #require(model.request)
+        model.discardBanner()
+        #expect(model.consume(next) == nil)
+        #expect(model.request == nil)
+    }
+
+    @Test
+    func stoppingClearsPendingLoadButPreservesReport() throws {
+        let model = makeModel()
+        model.load()
+        let request = try #require(model.request)
+        model.record(["response"], result: .loaded, for: request)
+        model.stop()
+        model.deviceIdentifier = String(repeating: "a", count: 32)
+        model.consoleSettingsConfirmed = true
+        model.updateAvailability(true)
+        model.load()
+        #expect(model.consume(request) == nil)
+        #expect(model.request == nil)
+        #expect(model.diagnostics == ["response"])
         #expect(!model.canLoad)
     }
 
     private func makeModel() -> LiveAdBannerViewModel {
-        let model = LiveAdBannerViewModel(
-            applicationID: "ca-app-pub-1234567890123456~1234567890", comparisonEnabled: true
-        )
-        model.updateAvailability(width: 320, mayLoadBanner: true)
-        model.adUnitInput = adUnitID
+        let model = LiveAdBannerViewModel()
+        model.updateAvailability(true)
+        model.consoleSettingsConfirmed = true
+        model.deviceIdentifier = String(repeating: "a", count: 32)
         return model
     }
 }

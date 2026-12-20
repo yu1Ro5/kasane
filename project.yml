@@ -6,6 +6,12 @@ options:
   xcodeVersion: "27.0"
   generateEmptyDirectories: true
   groupSortPosition: top
+  defaultConfig: Debug
+
+configs:
+  Debug: debug
+  Release: release
+  AdMobVerification: release
 
 settings:
   base:
@@ -49,6 +55,10 @@ targets:
         PRIVACY_MANIFEST_PATH: Sources/PrivacyInfo.xcprivacy
         CODE_SIGN_STYLE: Automatic
         CODE_SIGN_ENTITLEMENTS: Sources/KASANE.entitlements
+      configs:
+        AdMobVerification:
+          MARKETING_VERSION: "0.1.6"
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) ADMOB_PRODUCTION_UNIT_TEST"
     scheme:
       testTargets:
         - KASANETests
