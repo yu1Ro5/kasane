@@ -10,6 +10,8 @@ struct OverviewView: View {
     private let insightGenerator: any MonthlyInsightGenerating
     @State private var adMode: AdConfiguration = .off
     @State private var testFlightAdDiagnostic: String?
+    @State private var productionUnitTestEnabled = false
+    @State private var liveAdBanner = LiveAdBannerViewModel()
     @State private var adConsent = AdConsentManager(client: GoogleAdConsentClient())
     @State private var selectedMonth: Date
     @State private var isMonthSelectorPresented = false
@@ -80,7 +82,8 @@ struct OverviewView: View {
                 if adMode != .off {
                     AdBannerView(
                         mode: adMode, consent: adConsent,
-                        testFlightDiagnostic: testFlightAdDiagnostic
+                        testFlightDiagnostic: testFlightAdDiagnostic,
+                        productionUnitTestEnabled: productionUnitTestEnabled, liveBanner: liveAdBanner
                     )
                 } else if let testFlightAdDiagnostic {
                     AdDebugPanel(lines: [
@@ -116,6 +119,7 @@ struct OverviewView: View {
             let resolution = await AdConfiguration.currentWithDiagnostics()
             guard !Task.isCancelled else { return }
             testFlightAdDiagnostic = resolution.testFlightDiagnostic
+            productionUnitTestEnabled = resolution.productionUnitTestEnabled
             adMode = resolution.mode
             if resolution.mode == .googleTest { await adConsent.prepare() }
         }

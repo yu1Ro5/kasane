@@ -8,16 +8,27 @@ struct AdBannerView: View {
     let consent: AdConsentManager
     /// Only populated for TestFlight. Never show this in an App Store release.
     let testFlightDiagnostic: String?
-    @State private var liveBanner = LiveAdBannerViewModel(
-        applicationID: Bundle.main.object(forInfoDictionaryKey: "GADApplicationIdentifier") as? String
-    )
+    let productionUnitTestEnabled: Bool
+    @Environment(\.scenePhase) private var scenePhase
+    let liveBanner: LiveAdBannerViewModel
+    @State private var width: CGFloat = 0
+    @State private var demoStatus = "待機中"
 
-    private var width: CGFloat { liveBanner.width }
+    private var canTestProductionUnit: Bool {
+        productionUnitTestEnabled && mode == .googleTest && consent.mayLoadBanner
+            && consent.diagnosticSDKStarted && scenePhase == .active && width >= AdSizeBanner.size.width
+    }
+
+    private var sdkTestDeviceConfigured: Bool {
+        guard consent.diagnosticSDKStarted else { return false }
+        return !(MobileAds.shared.requestConfiguration.testDeviceIdentifiers ?? []).isEmpty
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             if mode == .googleTest && consent.needsPrivacyOptions {
                 Button {
+                    liveBanner.discardBanner()
                     Task { await consent.showPrivacyOptions() }
                 } label: {
                     Text("広告のプライバシー設定")
@@ -38,7 +49,7 @@ struct AdBannerView: View {
                         .background(.quaternary)
                 }
             } else if mode == .googleTest {
-                if consent.mayLoadBanner && width > 0 {
+                if consent.mayLoadBanner && width >= AdSizeBanner.size.width {
                     if testFlightDiagnostic != nil {
                         Text("Googleのテスト広告")
                             .font(.subheadline.weight(.semibold))
@@ -47,10 +58,8 @@ struct AdBannerView: View {
                     FixedBanner(
                         testFlightDiagnostic: testFlightDiagnostic,
                         consentLines: consent.diagnosticLines
-                    )
-                    .id(width)
-                    if let testFlightDiagnostic {
-                        liveComparison(testFlightDiagnostic: testFlightDiagnostic)
+                    ) { result in
+                        demoStatus = result == .loaded ? "表示済み" : "読み込み失敗"
                     }
                 } else if let testFlightDiagnostic {
                     AdDebugPanel(
@@ -59,46 +68,132 @@ struct AdBannerView: View {
                             "Banner gate: mayLoadBanner=\(consent.mayLoadBanner), width=\(width) pt",
                         ])
                 }
+                if productionUnitTestEnabled, let testFlightDiagnostic {
+                    liveComparison(testFlightDiagnostic: testFlightDiagnostic)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .onGeometryChange(for: CGFloat.self) {
             floor($0.size.width)
         } action: { width in
-            liveBanner.updateAvailability(width: width, mayLoadBanner: consent.mayLoadBanner)
+            self.width = width
         }
-        .onChange(of: consent.mayLoadBanner, initial: true) { _, mayLoadBanner in
-            liveBanner.updateAvailability(width: width, mayLoadBanner: mayLoadBanner)
+        .onChange(of: canTestProductionUnit, initial: true) { _, available in
+            liveBanner.updateAvailability(available)
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+            liveBanner.discardBanner()
+        }
+        .onDisappear { liveBanner.discardBanner() }
     }
 
     private func liveComparison(testFlightDiagnostic: String) -> some View {
         @Bindable var liveBanner = liveBanner
 
-        return VStack(alignment: .leading, spacing: 8) {
-            Text("本番広告")
+        return VStack(alignment: .leading, spacing: 12) {
+            Text("本番広告ユニットのテスト")
                 .font(.subheadline.weight(.semibold))
                 .accessibilityAddTraits(.isHeader)
-            TextField("本番バナー広告ユニット ID", text: $liveBanner.adUnitInput)
-                .keyboardType(.asciiCapable)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .textFieldStyle(.roundedBorder)
-            Button("本番広告を読み込む", action: liveBanner.load)
-                .disabled(!liveBanner.canLoad)
-            if liveBanner.showsInvalidAdUnit {
-                Text("この AdMob アプリと同じパブリッシャーのバナー広告ユニット ID を入力してください。")
+                .accessibilityIdentifier("production-ad-unit-test")
+            Text("Google公式テスト広告：\(consent.mayLoadBanner ? demoStatus : "待機中")")
+            Text(LiveAdBannerViewModel.productionAdUnitID)
+                .font(.caption.monospaced())
+                .textSelection(.enabled)
+
+            if liveBanner.stopped {
+                Text("検証を停止しました")
+                    .accessibilityIdentifier("production-ad-unit-test-stopped")
+            } else {
+                Text(productionTestStatus)
+                    .font(.subheadline)
+                Text("広告はタップせず、「Test mode」ラベルを確認してください。ラベルがなければ直ちに検証を停止してください。")
                     .font(.footnote)
-            }
-            if let request = liveBanner.request {
-                FixedBanner(
-                    testFlightDiagnostic: testFlightDiagnostic,
-                    consentLines: consent.diagnosticLines, adUnitID: request.adUnitID
-                ) { result in
-                    liveBanner.receiveLoadResult(result, for: request)
+                SecureField("このiPhoneのGoogle SDKテスト端末識別子", text: $liveBanner.deviceIdentifier)
+                    .keyboardType(.asciiCapable)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .textFieldStyle(.roundedBorder)
+                Toggle(
+                    "対象バージョンのテストモードONとバナーの自動更新OFFを管理画面で確認した",
+                    isOn: $liveBanner.consoleSettingsConfirmed)
+                Button {
+                    guard canTestProductionUnit else { return }
+                    liveBanner.load()
+                } label: {
+                    Text("テスト広告を読み込む").frame(minHeight: 44)
                 }
-                .id(request.id)
+                .buttonStyle(.bordered)
+                .disabled(!canTestProductionUnit || !liveBanner.canLoad)
+                Button(role: .destructive, action: liveBanner.stop) {
+                    Text("検証を停止").frame(minHeight: 44)
+                }
+                .buttonStyle(.bordered)
+                if canTestProductionUnit, let request = liveBanner.request, liveBanner.loadResult != .failed {
+                    if liveBanner.loadResult == .loaded { adLabel }
+                    GoogleBanner(
+                        adUnitID: LiveAdBannerViewModel.productionAdUnitID,
+                        collectsDiagnostics: true, height: .constant(0), bannerDiagnostics: .constant([]),
+                        onLoadResult: nil,
+                        authorizeProductionLoad: {
+                            guard canTestProductionUnit, UIApplication.shared.applicationState == .active,
+                                consent.mayLoadBanner, consent.diagnosticSDKStarted,
+                                let identifier = liveBanner.consume(request)
+                            else { return false }
+                            let configuration = MobileAds.shared.requestConfiguration
+                            configuration.testDeviceIdentifiers = [identifier]
+                            return configuration.testDeviceIdentifiers == [identifier]
+                        },
+                        onReport: { lines, result in
+                            liveBanner.record(lines, result: result, for: request)
+                        }
+                    )
+                    .id(request.id)
+                    .frame(width: AdSizeBanner.size.width, height: AdSizeBanner.size.height)
+                    .clipped()
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
             }
+            if liveBanner.request != nil && liveBanner.loadResult == .loaded {
+                Button(action: liveBanner.confirmLabel) {
+                    Text("「Test mode」ラベルを確認").frame(minHeight: 44)
+                }
+                .buttonStyle(.bordered)
+                .disabled(liveBanner.labelConfirmed)
+            }
+            AdDebugPanel(
+                lines: [testFlightDiagnostic] + consent.diagnosticLines + [
+                    "Ad mode: production ad unit test (manual)",
+                    "Verification build/version and StoreKit verified: true",
+                    "Load gate (active, layout, UMP, SDK): \(canTestProductionUnit)",
+                    "Console settings reported by tester: \(liveBanner.consoleSettingsConfirmed)",
+                    "GMA test device configuration present: \(sdkTestDeviceConfigured)",
+                    "GMA app ID: \(AdConfiguration.kasaneApplicationID)",
+                    "Banner ad unit: \(LiveAdBannerViewModel.productionAdUnitID)",
+                    "Banner format: fixed, 320 × 50 pt",
+                    "Test mode: unavailable from SDK; label reported by tester: \(liveBanner.labelConfirmed)",
+                    "Session stopped: \(liveBanner.stopped)",
+                ] + liveBanner.diagnostics)
+        }
+        .onChange(of: liveBanner.consoleSettingsConfirmed) { _, confirmed in
+            if !confirmed { liveBanner.discardBanner() }
+        }
+        .onChange(of: liveBanner.deviceIdentifier) {
+            liveBanner.discardBanner()
+        }
+    }
+
+    private var productionTestStatus: String {
+        guard canTestProductionUnit else { return "同意・SDKの準備、画面幅、またはフォアグラウンドへの復帰を待っています" }
+        guard liveBanner.request != nil else { return "手動読み込み待ち" }
+        switch liveBanner.loadResult {
+        case .loaded:
+            return liveBanner.labelConfirmed ? "ラベルを目視確認済み" : "読み込み成功。ラベルを確認してください"
+        case .failed:
+            return "読み込み失敗。診断情報を確認して再試行できます"
+        case nil:
+            return "読み込み中"
         }
     }
 }
@@ -111,7 +206,7 @@ private var adLabel: some View {
         .accessibilityIdentifier("overview-ad-label")
 }
 
-/// This panel is shown only when the TestFlight banner is unavailable.
+/// Diagnostic information for TestFlight builds.
 struct AdDebugPanel: View {
     let lines: [String]
 
@@ -154,7 +249,6 @@ struct AdDebugPanel: View {
 private struct FixedBanner: View {
     let testFlightDiagnostic: String?
     let consentLines: [String]
-    var adUnitID = LiveAdBannerViewModel.demoAdUnitID
     var onLoadResult: ((LiveAdBannerViewModel.LoadResult) -> Void)?
     @State private var height: CGFloat = 0
     @State private var bannerDiagnostics = ["Banner: preparing ad request"]
@@ -163,7 +257,7 @@ private struct FixedBanner: View {
         VStack(alignment: .leading, spacing: 6) {
             if height > 0 { adLabel }
             GoogleBanner(
-                adUnitID: adUnitID, collectsDiagnostics: testFlightDiagnostic != nil,
+                adUnitID: LiveAdBannerViewModel.demoAdUnitID, collectsDiagnostics: testFlightDiagnostic != nil,
                 height: $height, bannerDiagnostics: $bannerDiagnostics, onLoadResult: onLoadResult
             )
             .frame(width: AdSizeBanner.size.width, height: AdSizeBanner.size.height)
@@ -183,17 +277,24 @@ private struct GoogleBanner: UIViewRepresentable {
     @Binding var height: CGFloat
     @Binding var bannerDiagnostics: [String]
     let onLoadResult: ((LiveAdBannerViewModel.LoadResult) -> Void)?
+    var authorizeProductionLoad: (() -> Bool)?
+    var onReport: (([String], LiveAdBannerViewModel.LoadResult?) -> Void)?
 
     func makeUIView(context: Context) -> BannerView {
         let banner = BannerView(adSize: AdSizeBanner)
         banner.frame = CGRect(origin: .zero, size: AdSizeBanner.size)
         banner.adUnitID = adUnitID
         banner.delegate = context.coordinator
+        if adUnitID == LiveAdBannerViewModel.productionAdUnitID {
+            banner.isUserInteractionEnabled = false
+            banner.accessibilityElementsHidden = true
+        }
         let canRequestAds = ConsentInformation.shared.canRequestAds
-        context.coordinator.prepareDiagnostics(
-            for: banner, canRequestAds: canRequestAds
-        )
-        if canRequestAds {
+        let authorized =
+            canRequestAds
+            && (adUnitID == LiveAdBannerViewModel.demoAdUnitID || authorizeProductionLoad?() == true)
+        context.coordinator.prepareDiagnostics(for: banner, authorized: authorized)
+        if authorized {
             banner.load(Request())
         }
         return banner
@@ -201,10 +302,16 @@ private struct GoogleBanner: UIViewRepresentable {
 
     func updateUIView(_ uiView: BannerView, context: Context) {}
 
+    static func dismantleUIView(_ uiView: BannerView, coordinator: Coordinator) {
+        coordinator.isDismantled = true
+        uiView.delegate = nil
+        uiView.removeFromSuperview()
+    }
+
     func makeCoordinator() -> Coordinator {
         Coordinator(
             collectsDiagnostics: collectsDiagnostics, height: $height, bannerDiagnostics: $bannerDiagnostics,
-            onLoadResult: onLoadResult
+            onLoadResult: onLoadResult, onReport: onReport
         )
     }
 
@@ -212,6 +319,8 @@ private struct GoogleBanner: UIViewRepresentable {
     final class Coordinator: NSObject, BannerViewDelegate {
         private let collectsDiagnostics: Bool
         private let onLoadResult: ((LiveAdBannerViewModel.LoadResult) -> Void)?
+        private let onReport: (([String], LiveAdBannerViewModel.LoadResult?) -> Void)?
+        var isDismantled = false
         @Binding var height: CGFloat
         @Binding var bannerDiagnostics: [String]
         private var requestLines: [String] = []
@@ -220,15 +329,17 @@ private struct GoogleBanner: UIViewRepresentable {
 
         init(
             collectsDiagnostics: Bool, height: Binding<CGFloat>, bannerDiagnostics: Binding<[String]>,
-            onLoadResult: ((LiveAdBannerViewModel.LoadResult) -> Void)?
+            onLoadResult: ((LiveAdBannerViewModel.LoadResult) -> Void)?,
+            onReport: (([String], LiveAdBannerViewModel.LoadResult?) -> Void)?
         ) {
             self.collectsDiagnostics = collectsDiagnostics
             self.onLoadResult = onLoadResult
+            self.onReport = onReport
             _height = height
             _bannerDiagnostics = bannerDiagnostics
         }
 
-        func prepareDiagnostics(for banner: BannerView, canRequestAds: Bool) {
+        func prepareDiagnostics(for banner: BannerView, authorized: Bool) {
             guard collectsDiagnostics else { return }
             let sdk = MobileAds.shared
             let version = sdk.versionNumber
@@ -237,7 +348,7 @@ private struct GoogleBanner: UIViewRepresentable {
             requestLines = [
                 "GMA SDK: \(version.majorVersion).\(version.minorVersion).\(version.patchVersion)",
                 "GMA app ID: \(applicationID ?? "missing")",
-                "UMP at load: canRequestAds=\(canRequestAds), consentStatus=\(consent.consentStatus), privacyOptions=\(consent.privacyOptionsRequirementStatus)",
+                "UMP at load: canRequestAds=\(consent.canRequestAds), consentStatus=\(consent.consentStatus), privacyOptions=\(consent.privacyOptionsRequirementStatus)",
                 "Banner ad unit: \(banner.adUnitID ?? "missing")",
                 "Banner format: fixed, 320 × 50 pt",
                 "Banner before load: bounds=\(banner.bounds.size), attached=\(banner.window != nil), rootViewController set=\(banner.rootViewController != nil)",
@@ -246,33 +357,36 @@ private struct GoogleBanner: UIViewRepresentable {
                 requestLines.append(
                     "GMA adapter \(name): \(adapter.state), \(adapter.latency) s, \(adapter.description)")
             }
-            if canRequestAds {
+            if authorized {
                 requestLines.append("Banner request started: \(Date.now.ISO8601Format())")
                 requestStart = .now
             } else {
-                requestLines.append("Banner: request skipped because UMP blocked requests at load")
+                requestLines.append("Banner: request skipped (authorization gate closed)")
             }
             // makeUIView runs during a SwiftUI update. Publish the initial report after it returns.
             Task { @MainActor [weak self] in
-                guard let self, !didReceiveCallback else { return }
-                bannerDiagnostics = requestLines
+                guard let self, !isDismantled, !didReceiveCallback else { return }
+                publish(requestLines, result: authorized ? nil : .failed)
             }
         }
 
         func bannerViewDidReceiveAd(_ bannerView: BannerView) {
-            height = max(0, bannerView.intrinsicContentSize.height)
+            guard !isDismantled else { return }
+            let displayedHeight = max(0, bannerView.intrinsicContentSize.height)
+            height = displayedHeight
             onLoadResult?(.loaded)
             if collectsDiagnostics {
                 didReceiveCallback = true
-                bannerDiagnostics =
+                publish(
                     requestLines + callbackLines(for: bannerView) + [
-                        "Banner: loaded; displayed height=\(height) pt",
+                        "Banner: loaded; displayed height=\(displayedHeight) pt",
                         responseLine(bannerView.responseInfo),
-                    ]
+                    ], result: .loaded)
             }
         }
 
         func bannerView(_ bannerView: BannerView, didFailToReceiveAdWithError error: Error) {
+            guard !isDismantled else { return }
             height = 0
             onLoadResult?(.failed)
             guard collectsDiagnostics else { return }
@@ -280,13 +394,17 @@ private struct GoogleBanner: UIViewRepresentable {
             let nsError = error as NSError
             let responseInfo = nsError.userInfo[GADErrorUserInfoKeyResponseInfo] as? ResponseInfo
             let underlyingError = nsError.userInfo[NSUnderlyingErrorKey] as? NSError
-            bannerDiagnostics =
+            publish(
                 requestLines + callbackLines(for: bannerView) + [
-                    "Banner error: \(nsError.domain) (\(nsError.code)): \(nsError.localizedDescription)",
-                    "Underlying error: \(underlyingError.map { String(describing: $0) } ?? "unavailable")",
-                    "SDK error details: \(nsError)",
+                    "Banner error: \(nsError.domain) (\(nsError.code))",
+                    "Underlying error: \(underlyingError.map { "\($0.domain) (\($0.code))" } ?? "unavailable")",
                     responseLine(responseInfo),
-                ]
+                ], result: .failed)
+        }
+
+        private func publish(_ lines: [String], result: LiveAdBannerViewModel.LoadResult?) {
+            bannerDiagnostics = lines
+            onReport?(lines, result)
         }
 
         private func callbackLines(for banner: BannerView) -> [String] {
@@ -297,10 +415,17 @@ private struct GoogleBanner: UIViewRepresentable {
             ]
         }
 
+        private func errorLine(_ error: NSError) -> String {
+            let summary = "\(error.domain) (\(error.code))"
+            return onReport == nil ? "\(summary): \(error.localizedDescription)" : summary
+        }
+
         private func responseLine(_ info: ResponseInfo?) -> String {
             guard let info else { return "GMA response info: unavailable" }
+            let responseID = "GMA response ID: \(info.responseIdentifier ?? "unavailable")"
+            if onReport == nil { return "\(responseID)\nGMA response details: \(info.dictionaryRepresentation)" }
             return
-                "GMA response ID: \(info.responseIdentifier ?? "unavailable")\nGMA response details: \(info.dictionaryRepresentation)"
+                "\(responseID)\nGMA response adapter: \(info.loadedAdNetworkResponseInfo?.adNetworkClassName ?? "unavailable")"
         }
     }
 }
