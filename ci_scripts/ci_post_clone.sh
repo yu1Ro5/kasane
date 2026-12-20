@@ -16,17 +16,8 @@ fi
 echo "XcodeGen version:"
 xcodegen --version
 
-spec=project.yml
-if [[ "${CI_XCODEBUILD_ACTION:-}" == archive && "${KASANE_ADMOB_VERIFICATION:-}" == 1 ]]; then
-  if [[ "${CI_XCODE_CLOUD:-}" != TRUE || "${CI_BRANCH:-}" != main || "${CI_XCODE_SCHEME:-}" != KASANE ]]; then
-    echo "AdMobVerification requires a KASANE archive on main in Xcode Cloud." >&2
-    exit 1
-  fi
-  spec=project-admob-verification.yml
-fi
-
-echo "Generating KASANE.xcodeproj ($spec)..."
-xcodegen generate --spec "$spec" --project "$PWD"
+echo "Generating KASANE.xcodeproj..."
+xcodegen generate --spec project.yml
 
 test -d KASANE.xcodeproj
 

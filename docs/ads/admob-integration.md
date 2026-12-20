@@ -136,12 +136,11 @@ KASANE専用アプリID `ca-app-pub-6618364445291146~2260915290` と本番バナ
 PRのマージ前に、App Store Connectの「KASANE → Xcode Cloud → Workflows」で既存の内部TestFlight配信用ワークフローを編集する。
 
 1. Start ConditionsのBranch Changesで、`main` へのマージを含むブランチ更新が対象になっていることを確認する。
-2. ActionsのArchiveで、プラットフォームをiOS、スキームを `KASANE` に設定する。Deployment Preparationは **TestFlight (Internal Testing Only)** を選ぶ。この設定で作成されたビルドはApp Store公開に使用できない。[AppleのArchiveアクションの設定](https://developer.apple.com/documentation/Xcode/Configuring-Your-Xcode-Cloud-Workflow-s-Actions)
+2. ActionsのArchiveで、プラットフォームをiOS、スキームを `KASANEAdMobVerification` に設定する。一覧に表示されない場合は、このPRのブランチで `xcodegen generate` を実行して `KASANE.xcodeproj` を開き、Xcodeの「Integrate → Manage Workflows」から同じワークフローのArchiveを編集する。Deployment Preparationは **TestFlight (Internal Testing Only)** を選ぶ。この設定で作成されたビルドはApp Store公開に使用できない。[AppleのArchiveアクションの設定](https://developer.apple.com/documentation/Xcode/Configuring-Your-Xcode-Cloud-Workflow-s-Actions)
 3. Post-ActionsのTestFlight Internal Testingで、検証担当者だけの内部グループを指定する。[内部テスターの追加](https://developer.apple.com/help/app-store-connect/test-a-beta-version/add-internal-testers)
-4. Environmentに `KASANE_ADMOB_VERIFICATION=1` を追加して保存する。この変数は手順2の内部配信用ワークフローにだけ設定する。[Appleのワークフロー設定](https://developer.apple.com/documentation/Xcode/Xcode-Cloud-Workflow-Reference)
-5. マージ後、Xcode Cloudのログで `Generating KASANE.xcodeproj (project-admob-verification.yml)` とArchiveの成功を確認する。TestFlightではバージョン `0.1.5`、Xcode Cloudのビルド番号、内部グループを照合する。検証版と通常版は同じバージョン番号なので、インストール前にビルド番号まで確認する。
+4. マージ後、Xcode Cloudのログで `KASANEAdMobVerification` スキームとArchiveの成功を確認する。TestFlightではバージョン `0.1.5`、Xcode Cloudのビルド番号、内部グループを照合する。検証版と通常版は同じバージョン番号なので、インストール前にビルド番号まで確認する。
 
-`ci_scripts/ci_post_clone.sh` は、上記の変数を設定した Xcode Cloud の `main`・`KASANE`・Archive アクションに限り、検証用のXcodeGen定義を使う。通常のプロジェクト生成と、変数を設定していない配信用ワークフローでは、`KASANE` のArchiveに `Release` を使う。将来のApp Store用ワークフローは `KASANE_ADMOB_VERIFICATION` を設定せず、`Release` でアーカイブする。GitHub Actionsは引き続き品質確認を担当する。
+両スキームは `project.yml` から生成される。`KASANEAdMobVerification` のArchiveは `AdMobVerification` を使う。将来のApp Store用ワークフローでは `KASANE` スキームで `Release` をアーカイブする。GitHub Actionsは引き続き品質確認を担当する。
 
 ### iPhoneでの検証
 
@@ -159,7 +158,7 @@ iPhone 18 Pro（iOS 27.2シミュレーター）のDebugビルドで、Google公
 
 「検証を停止」でアプリがバナーを破棄する。遷移・バックグラウンド復帰・通信復帰で、使い終えたロード操作は再実行されない。発行済みのリクエストの取り消しは保証できない。SDKに設定した端末識別子はアプリのプロセス終了まで維持される。
 
-検証を終了する場合は、Xcode Cloudの内部配信用ワークフローから `KASANE_ADMOB_VERIFICATION` を削除し、以降の自動配信を `Release` に戻す。各端末で停止してアプリを終了し、専用ビルドをアンインストールする。TestFlightで専用ビルドを期限切れにし、必要に応じて通常ReleaseのTestFlight版に戻す。旧検証ビルドからリクエストされる可能性がある間は、AdMobのテストモードと自動更新OFFを維持する。テストアプリを解除すると対象バージョンにライブ配信され得るため、運用側で旧ビルドが使われなくなったことを確認してから解除する。TestFlightの期限切れ操作だけで進行中の通信が即時停止したとは判断しない。
+検証を終了する場合は、Xcode Cloudの内部配信用ワークフローのArchiveのスキームを `KASANE` に戻す。以降は `Release` で自動配信される。各端末で停止してアプリを終了し、専用ビルドをアンインストールする。TestFlightで専用ビルドを期限切れにし、必要に応じて通常ReleaseのTestFlight版に戻す。旧検証ビルドからリクエストされる可能性がある間は、AdMobのテストモードと自動更新OFFを維持する。テストアプリを解除すると対象バージョンにライブ配信され得るため、運用側で旧ビルドが使われなくなったことを確認してから解除する。TestFlightの期限切れ操作だけで進行中の通信が即時停止したとは判断しない。
 
 ### Phase 3に残す作業
 
