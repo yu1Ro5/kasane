@@ -8,22 +8,11 @@ struct AdBannerView: View {
     let consent: AdConsentManager
     /// Only populated for TestFlight. Never show this in an App Store release.
     let testFlightDiagnostic: String?
-    @State private var width: CGFloat = 0
-    @State private var liveAdUnitInput = ""
-    @State private var liveAdUnitID: String?
-    @State private var liveRequestNumber = 0
-    @State private var failedLiveRequest: LiveBannerIdentity?
+    @State private var liveBanner = LiveAdBannerViewModel(
+        applicationID: Bundle.main.object(forInfoDictionaryKey: "GADApplicationIdentifier") as? String
+    )
 
-    private var validatedLiveAdUnitID: String? {
-        let value = liveAdUnitInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let appID = Bundle.main.object(forInfoDictionaryKey: "GADApplicationIdentifier") as? String,
-            let publisher = appID.split(separator: "~").first,
-            value.hasPrefix("\(publisher)/"),
-            value.range(of: #"^ca-app-pub-[0-9]+/[0-9]+$"#, options: .regularExpression) != nil,
-            value != AdaptiveBanner.demoAdUnitID
-        else { return nil }
-        return value
-    }
+    private var width: CGFloat { liveBanner.width }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -75,65 +64,42 @@ struct AdBannerView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .onGeometryChange(for: CGFloat.self) {
             floor($0.size.width)
-        } action: {
-            width = $0
-            liveRequestNumber += 1
-            failedLiveRequest = nil
+        } action: { width in
+            liveBanner.updateAvailability(width: width, mayLoadBanner: consent.mayLoadBanner)
         }
-        .onChange(of: consent.mayLoadBanner) { _, mayLoadBanner in
-            if !mayLoadBanner {
-                liveRequestNumber += 1
-                failedLiveRequest = nil
-            }
+        .onChange(of: consent.mayLoadBanner, initial: true) { _, mayLoadBanner in
+            liveBanner.updateAvailability(width: width, mayLoadBanner: mayLoadBanner)
         }
     }
 
     private func liveComparison(testFlightDiagnostic: String) -> some View {
-        let validatedID = validatedLiveAdUnitID
-        let currentRequest = liveAdUnitID.map {
-            LiveBannerIdentity(width: width, adUnitID: $0, requestNumber: liveRequestNumber)
-        }
-        let canRetry = currentRequest != nil && currentRequest == failedLiveRequest
+        @Bindable var liveBanner = liveBanner
 
         return VStack(alignment: .leading, spacing: 8) {
             Text("本番広告")
                 .font(.subheadline.weight(.semibold))
                 .accessibilityAddTraits(.isHeader)
-            TextField("本番バナー広告ユニット ID", text: $liveAdUnitInput)
+            TextField("本番バナー広告ユニット ID", text: $liveBanner.adUnitInput)
                 .keyboardType(.asciiCapable)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .textFieldStyle(.roundedBorder)
-            Button("本番広告を読み込む") {
-                guard let validatedID else { return }
-                liveAdUnitID = validatedID
-                liveRequestNumber += 1
-                failedLiveRequest = nil
-            }
-            .disabled(validatedID == nil || (validatedID == liveAdUnitID && !canRetry))
-            if !liveAdUnitInput.isEmpty && validatedID == nil {
+            Button("本番広告を読み込む", action: liveBanner.load)
+                .disabled(!liveBanner.canLoad)
+            if liveBanner.showsInvalidAdUnit {
                 Text("この AdMob アプリと同じパブリッシャーのバナー広告ユニット ID を入力してください。")
                     .font(.footnote)
             }
-            if let currentRequest {
+            if let request = liveBanner.request {
                 AdaptiveBanner(
-                    width: width, testFlightDiagnostic: testFlightDiagnostic,
-                    consentLines: consent.diagnosticLines, adUnitID: currentRequest.adUnitID
-                ) { didFail in
-                    guard currentRequest.requestNumber == liveRequestNumber, currentRequest.width == width else {
-                        return
-                    }
-                    failedLiveRequest = didFail ? currentRequest : nil
+                    width: request.width, testFlightDiagnostic: testFlightDiagnostic,
+                    consentLines: consent.diagnosticLines, adUnitID: request.adUnitID
+                ) { result in
+                    liveBanner.receiveLoadResult(result, for: request)
                 }
-                .id(currentRequest)
+                .id(request.id)
             }
         }
-    }
-
-    private struct LiveBannerIdentity: Hashable {
-        let width: CGFloat
-        let adUnitID: String
-        let requestNumber: Int
     }
 }
 
@@ -186,13 +152,11 @@ struct AdDebugPanel: View {
 }
 
 private struct AdaptiveBanner: View {
-    static let demoAdUnitID = "ca-app-pub-3940256099942544/2435281174"
-
     let width: CGFloat
     let testFlightDiagnostic: String?
     let consentLines: [String]
-    var adUnitID = Self.demoAdUnitID
-    var onLoadResult: ((Bool) -> Void)?
+    var adUnitID = LiveAdBannerViewModel.demoAdUnitID
+    var onLoadResult: ((LiveAdBannerViewModel.LoadResult) -> Void)?
     @State private var height: CGFloat = 0
     @State private var bannerDiagnostics = ["Banner: preparing ad request"]
 
@@ -220,7 +184,7 @@ private struct GoogleBanner: UIViewRepresentable {
     let collectsDiagnostics: Bool
     @Binding var height: CGFloat
     @Binding var bannerDiagnostics: [String]
-    let onLoadResult: ((Bool) -> Void)?
+    let onLoadResult: ((LiveAdBannerViewModel.LoadResult) -> Void)?
 
     func makeUIView(context: Context) -> BannerView {
         let maxHeight: CGFloat = 60
@@ -249,7 +213,7 @@ private struct GoogleBanner: UIViewRepresentable {
     @MainActor
     final class Coordinator: NSObject, BannerViewDelegate {
         private let collectsDiagnostics: Bool
-        private let onLoadResult: ((Bool) -> Void)?
+        private let onLoadResult: ((LiveAdBannerViewModel.LoadResult) -> Void)?
         @Binding var height: CGFloat
         @Binding var bannerDiagnostics: [String]
         private var requestLines: [String] = []
@@ -258,7 +222,7 @@ private struct GoogleBanner: UIViewRepresentable {
 
         init(
             collectsDiagnostics: Bool, height: Binding<CGFloat>, bannerDiagnostics: Binding<[String]>,
-            onLoadResult: ((Bool) -> Void)?
+            onLoadResult: ((LiveAdBannerViewModel.LoadResult) -> Void)?
         ) {
             self.collectsDiagnostics = collectsDiagnostics
             self.onLoadResult = onLoadResult
@@ -299,7 +263,7 @@ private struct GoogleBanner: UIViewRepresentable {
 
         func bannerViewDidReceiveAd(_ bannerView: BannerView) {
             height = max(0, bannerView.intrinsicContentSize.height)
-            onLoadResult?(false)
+            onLoadResult?(.loaded)
             if collectsDiagnostics {
                 didReceiveCallback = true
                 bannerDiagnostics =
@@ -312,7 +276,7 @@ private struct GoogleBanner: UIViewRepresentable {
 
         func bannerView(_ bannerView: BannerView, didFailToReceiveAdWithError error: Error) {
             height = 0
-            onLoadResult?(true)
+            onLoadResult?(.failed)
             guard collectsDiagnostics else { return }
             didReceiveCallback = true
             let nsError = error as NSError
