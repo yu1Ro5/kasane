@@ -64,8 +64,8 @@ final class AdConsentManager {
             }
             try await client.presentRequiredForm()
             try Task.checkCancellation()
-            didPrepare = true
             await applyConsent()
+            didPrepare = !Task.isCancelled
         } catch {
             // Require a successful update and form flow in this session, even with cached consent.
             mayLoadBanner = false
@@ -86,6 +86,10 @@ final class AdConsentManager {
         defer { isBusy = false }
         do {
             try await client.presentOptions()
+            guard didPrepare else {
+                diagnosticStage = "UMP: session consent preparation has not succeeded"
+                return
+            }
             await applyConsent()
         } catch {
             optionsFailed = true
@@ -108,7 +112,7 @@ final class AdConsentManager {
             startedSDK = true
             diagnosticSDKStarted = true
         }
-        mayLoadBanner = client.canRequestAds
+        mayLoadBanner = !Task.isCancelled && client.canRequestAds
         diagnosticCanRequestAds = mayLoadBanner
         diagnosticStage = mayLoadBanner ? "GMA: ready to request banner" : "UMP: consent no longer permits ads"
     }

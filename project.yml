@@ -11,7 +11,6 @@ options:
 configs:
   Debug: debug
   Release: release
-  AdMobVerification: release
 
 settings:
   base:
@@ -55,10 +54,6 @@ targets:
         PRIVACY_MANIFEST_PATH: Sources/PrivacyInfo.xcprivacy
         CODE_SIGN_STYLE: Automatic
         CODE_SIGN_ENTITLEMENTS: Sources/KASANE.entitlements
-      configs:
-        AdMobVerification:
-          MARKETING_VERSION: "0.1.5"
-          SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) ADMOB_PRODUCTION_UNIT_TEST"
 
   KASANETests:
     type: bundle.unit-test
@@ -102,7 +97,7 @@ schemes:
         - KASANETests
         - KASANEUITests
     archive:
-      config: AdMobVerification
+      config: Release
 
   KASANESmoke:
     build:

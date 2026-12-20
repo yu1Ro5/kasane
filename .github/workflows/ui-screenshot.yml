@@ -183,6 +183,7 @@ jobs:
           export_dir = runner_temp / "ui-screenshot-attachments"
           scenarios = [
               ("overview-dashboard", "Overview — Dashboard"),
+              ("overview-banner", "Overview — Banner (stub)"),
               ("workout-history", "Workout — History"),
               ("workout-detail", "Workout — Detail"),
               ("workout-smart-start-history", "Workout — Smart Start"),

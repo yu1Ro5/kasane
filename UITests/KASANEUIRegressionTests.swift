@@ -8,7 +8,13 @@ final class KASANEUIRegressionTests: XCTestCase {
         XCTAssertTrue(scrollToHittable(labels.firstMatch, in: app))
         XCTAssertEqual(labels.count, 1)
         XCTAssertTrue(app.staticTexts["テストバナー"].isHittable)
-        XCTAssertFalse(app.staticTexts["production-ad-unit-test"].exists)
+        XCTAssertFalse(app.otherElements["admob-testflight-debug-panel"].exists)
+        let adInfo = app.buttons["この広告について・報告"]
+        XCTAssertTrue(scrollToHittable(adInfo, in: app))
+        adInfo.tap()
+        XCTAssertTrue(app.staticTexts["不適切な広告を報告"].exists)
+        XCTAssertTrue(app.links["メールで報告"].exists || app.buttons["メールで報告"].exists)
+        app.buttons["閉じる"].tap()
         app.tabBars.buttons["ワークアウト"].tap()
         XCTAssertFalse(app.staticTexts["overview-ad-label"].exists)
         app.terminate()
@@ -16,7 +22,7 @@ final class KASANEUIRegressionTests: XCTestCase {
         disabledApp.swipeUp()
         disabledApp.swipeUp()
         XCTAssertFalse(disabledApp.staticTexts["overview-ad-label"].exists)
-        XCTAssertFalse(disabledApp.staticTexts["production-ad-unit-test"].exists)
+        XCTAssertFalse(disabledApp.buttons["この広告について・報告"].exists)
     }
 
     /// フィードバックの外部リンクを設定に追加し、既存のサポート導線も維持する。

@@ -3,109 +3,120 @@ import StoreKit
 
 struct AdConfigurationResolution {
     let mode: AdConfiguration
-    /// Non-nil only for a verified (or plausibly identified) TestFlight install.
-    /// Production App Store installs must never render diagnostic UI.
-    let testFlightDiagnostic: String?
-    var productionUnitTestEnabled = false
+    var testFlightDiagnostic: String? = nil
 }
 
 enum AdConfiguration: Equatable {
-    case off, stub, googleTest
+    case off, stub, googleTest, testFlight, appStore
 
-    static let verificationVersion = "0.1.5"
     static let kasaneApplicationID = "ca-app-pub-6618364445291146~2260915290"
 
-    private static var isVerificationBuild: Bool {
-        #if ADMOB_PRODUCTION_UNIT_TEST && !DEBUG && !targetEnvironment(simulator)
+    // Set each to the exact approved marketing version in a release PR.
+    // The TestFlight value is an operator attestation, since the SDK cannot read AdMob test mode.
+    private static let testFlightApprovedVersion: String? = nil
+    private static let appStoreApprovedVersion: String? = nil
+
+    var adUnitID: String? {
+        switch self {
+        case .off, .stub: nil
+        case .googleTest: "ca-app-pub-3940256099942544/2934735716"
+        case .testFlight, .appStore: "ca-app-pub-6618364445291146/3680895441"
+        }
+    }
+
+    static func localMode(arguments: [String], isDebug: Bool, isSimulator: Bool, isCI: Bool) -> Self? {
+        if arguments.contains("--ui-testing") {
+            return arguments.contains("--stub-overview-banner") ? .stub : .off
+        }
+        if isCI { return .off }
+        if isDebug {
+            return arguments.contains("--enable-admob-test-banner") ? .googleTest : .off
+        }
+        return isSimulator ? .off : nil
+    }
+
+    static func current() async -> AdConfigurationResolution {
+        let process = ProcessInfo.processInfo
+        if let mode = localMode(
+            arguments: process.arguments,
+            isDebug: isDebugBuild,
+            isSimulator: isSimulator,
+            isCI: process.environment["CI"] != nil || process.environment["CI_XCODE_CLOUD"] != nil
+        ) {
+            return AdConfigurationResolution(mode: mode)
+        }
+
+        do {
+            switch try await AppTransaction.shared {
+            case .verified(let transaction):
+                let bundle = Bundle.main
+                return resolveDistribution(
+                    environment: transaction.environment, verified: true,
+                    version: bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+                    applicationID: bundle.object(forInfoDictionaryKey: "GADApplicationIdentifier") as? String,
+                    testFlightVersion: testFlightApprovedVersion, appStoreVersion: appStoreApprovedVersion
+                )
+            case .unverified(let transaction, let error):
+                return resolveDistribution(
+                    environment: transaction.environment, verified: false,
+                    failure: "StoreKit verification failed: \(error.localizedDescription)"
+                )
+            }
+        } catch {
+            // A receipt hint can surface diagnostics but cannot authorize ads.
+            let sandboxReceipt = Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt"
+            return resolveDistribution(
+                environment: sandboxReceipt ? .sandbox : nil, verified: false,
+                failure: "StoreKit lookup failed: \(error.localizedDescription)"
+            )
+        }
+    }
+
+    static func resolveDistribution(
+        environment: AppStore.Environment?,
+        verified: Bool,
+        version: String? = nil,
+        applicationID: String? = nil,
+        testFlightVersion: String? = nil,
+        appStoreVersion: String? = nil,
+        failure: String? = nil
+    ) -> AdConfigurationResolution {
+        let sandbox = environment == .sandbox
+        guard verified else {
+            return AdConfigurationResolution(
+                mode: .off,
+                testFlightDiagnostic: sandbox ? (failure ?? "StoreKit: sandbox transaction unverified") : nil
+            )
+        }
+        let matchesApplication = applicationID == kasaneApplicationID
+        if sandbox {
+            guard let testFlightVersion else { return AdConfigurationResolution(mode: .off) }
+            let enabled = matchesApplication && version == testFlightVersion
+            return AdConfigurationResolution(
+                mode: enabled ? .testFlight : .off,
+                testFlightDiagnostic: enabled
+                    ? "StoreKit: verified sandbox; AdMob test mode attested for \(testFlightVersion)"
+                    : "StoreKit: verified sandbox; ad gate closed (version approval or app ID)"
+            )
+        }
+        let enabled =
+            environment == .production && matchesApplication && version != nil && version == appStoreVersion
+        return AdConfigurationResolution(mode: enabled ? .appStore : .off)
+    }
+
+    private static var isDebugBuild: Bool {
+        #if DEBUG
             true
         #else
             false
         #endif
     }
 
-    static func current() async -> Self {
-        await currentWithDiagnostics().mode
-    }
-
-    static func currentWithDiagnostics() async -> AdConfigurationResolution {
-        let arguments = ProcessInfo.processInfo.arguments
-        #if DEBUG
-            return AdConfigurationResolution(mode: resolve(arguments: arguments), testFlightDiagnostic: nil)
+    private static var isSimulator: Bool {
+        #if targetEnvironment(simulator)
+            true
         #else
-            if arguments.contains("--ui-testing") {
-                return AdConfigurationResolution(
-                    mode: resolve(arguments: arguments, isDebug: false, isTestFlight: false),
-                    testFlightDiagnostic: nil
-                )
-            }
-            do {
-                switch try await AppTransaction.shared {
-                case .verified(let transaction):
-                    return resolveDistribution(
-                        isSandbox: transaction.environment == .sandbox,
-                        isVerified: true,
-                        verificationBuild: isVerificationBuild,
-                        version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
-                        applicationID: Bundle.main.object(forInfoDictionaryKey: "GADApplicationIdentifier") as? String,
-                        isCI: ProcessInfo.processInfo.environment["CI"] != nil
-                    )
-                case .unverified(let transaction, let error):
-                    return resolveDistribution(
-                        isSandbox: transaction.environment == .sandbox,
-                        isVerified: false,
-                        reason: "StoreKit verification failed: \(error.localizedDescription)"
-                    )
-                }
-            } catch {
-                // StoreKit 2 may fail before returning a transaction. This receipt
-                // hint shows diagnostics only; it never authorizes ad requests.
-                let sandboxReceipt = Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt"
-                return resolveDistribution(
-                    isSandbox: sandboxReceipt,
-                    isVerified: false,
-                    reason: "StoreKit lookup failed: \(error.localizedDescription)"
-                )
-            }
+            false
         #endif
-    }
-
-    static func resolveDistribution(
-        isSandbox: Bool,
-        isVerified: Bool,
-        reason: String? = nil,
-        verificationBuild: Bool = false,
-        version: String? = nil,
-        applicationID: String? = nil,
-        isCI: Bool = false
-    ) -> AdConfigurationResolution {
-        guard isSandbox else {
-            return AdConfigurationResolution(mode: .off, testFlightDiagnostic: nil)
-        }
-        if isVerified {
-            return AdConfigurationResolution(
-                mode: .googleTest,
-                testFlightDiagnostic: "StoreKit: TestFlight / sandbox (verified)",
-                productionUnitTestEnabled: verificationBuild && version == verificationVersion
-                    && applicationID == kasaneApplicationID && !isCI
-            )
-        }
-        return AdConfigurationResolution(
-            mode: .off,
-            testFlightDiagnostic: reason ?? "StoreKit: sandbox detected, transaction unverified"
-        )
-    }
-
-    static func resolve(arguments: [String]) -> Self {
-        resolve(arguments: arguments, isDebug: true, isTestFlight: false)
-    }
-
-    static func resolve(arguments: [String], isDebug: Bool, isTestFlight: Bool) -> Self {
-        if arguments.contains("--ui-testing") {
-            return arguments.contains("--stub-overview-banner") ? .stub : .off
-        }
-        if isDebug {
-            return arguments.contains("--enable-admob-test-banner") ? .googleTest : .off
-        }
-        return isTestFlight ? .googleTest : .off
     }
 }
