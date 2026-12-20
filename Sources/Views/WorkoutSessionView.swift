@@ -60,7 +60,7 @@ struct WorkoutSessionView: View {
     var body: some View {
         List {
             if searchText.isEmpty {
-                Section("今回のワークアウト") {
+                Section {
                     if sortedEntries.isEmpty {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("まだ記録した種目はありません")
@@ -103,6 +103,14 @@ struct WorkoutSessionView: View {
                         }
                         .accessibilityIdentifier("workout-current-exercises-toggle")
                         .accessibilityValue(expandedWorkoutID == session.id ? "展開中" : "折りたたみ中")
+                    }
+                } header: {
+                    HStack {
+                        Text("今回のワークアウト")
+                            .accessibilityAddTraits(.isHeader)
+                        Spacer()
+                        WorkoutCopyButton(text: copyText, label: "ワークアウト全体の記録をコピー")
+                            .accessibilityIdentifier("workout-copy-session")
                     }
                 }
             }
@@ -353,6 +361,19 @@ struct WorkoutSessionView: View {
 
     private var sessionDrafts: [UUID: SetEntryDraft] {
         draftStore.drafts(for: session.id)
+    }
+
+    private var copyText: String {
+        let drafts = sessionDrafts
+        return WorkoutCopyText.format(
+            sortedEntries.map { entry in
+                WorkoutSessionContent.copyRecord(
+                    name: entry.exerciseNameSnapshot,
+                    setEntries: sortedSets(for: entry),
+                    newSetDraft: drafts[entry.id]
+                )
+            }
+        )
     }
 
     private var pendingExerciseDrafts: [UUID: SetEntryDraft] {

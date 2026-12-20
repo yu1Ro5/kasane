@@ -96,7 +96,7 @@ struct WorkoutExerciseInputView: View {
     var body: some View {
         ScrollViewReader { proxy in
             List {
-                Section("今回の記録") {
+                Section {
                     WorkoutSetColumnHeader()
                     if let entry {
                         ForEach(setEntries) { setEntry in
@@ -137,6 +137,14 @@ struct WorkoutExerciseInputView: View {
                         .disabled(!canAddSet)
                         .accessibilityHint("入力した重量と回数を保存します")
                         Spacer()
+                    }
+                } header: {
+                    HStack {
+                        Text("今回の記録")
+                            .accessibilityAddTraits(.isHeader)
+                        Spacer()
+                        WorkoutCopyButton(text: copyText, label: "この種目の記録をコピー")
+                            .accessibilityIdentifier("workout-copy-exercise")
                     }
                 }
 
@@ -199,6 +207,17 @@ struct WorkoutExerciseInputView: View {
 
     private var inputIdentity: UUID {
         entry?.id ?? exercise.id
+    }
+
+    private var copyText: String {
+        WorkoutCopyText.format([
+            WorkoutSessionContent.copyRecord(
+                name: exercise.name,
+                setEntries: setEntries,
+                editDrafts: editDrafts,
+                newSetDraft: draft.wrappedValue
+            )
+        ])
     }
 
     private var draft: Binding<SetEntryDraft> {
