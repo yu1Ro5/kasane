@@ -8,10 +8,7 @@ struct OverviewView: View {
     private let referenceDate: Date
     private let fixedReferenceDate: Date?
     private let insightGenerator: any MonthlyInsightGenerating
-    @State private var adMode: AdConfiguration = .off
-    @State private var testFlightAdDiagnostic: String?
-    @State private var productionUnitTestEnabled = false
-    @State private var liveAdBanner = LiveAdBannerViewModel()
+    @State private var ads = AdConfigurationResolution(mode: .off)
     @State private var adConsent = AdConsentManager(client: GoogleAdConsentClient())
     @State private var selectedMonth: Date
     @State private var isMonthSelectorPresented = false
@@ -52,45 +49,36 @@ struct OverviewView: View {
             calendar: calendar
         )
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 22) {
-                brandHeader
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("概要")
-                        .font(.largeTitle.bold())
-                    monthSelector
-                }
-                OverviewHeroCard(stats: stats, usesCompactLayout: dynamicTypeSize.isAccessibilitySize)
-                if replayBannerPresentation.isVisible {
-                    OverviewReplayBanner(presentation: replayBannerPresentation) {
-                        isReplayPresented = true
+            VStack(spacing: 0) {
+                LazyVStack(alignment: .leading, spacing: 22) {
+                    brandHeader
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("概要")
+                            .font(.largeTitle.bold())
+                        monthSelector
+                    }
+                    OverviewHeroCard(stats: stats, usesCompactLayout: dynamicTypeSize.isAccessibilitySize)
+                    if replayBannerPresentation.isVisible {
+                        OverviewReplayBanner(presentation: replayBannerPresentation) {
+                            isReplayPresented = true
+                        }
+                    }
+                    if let insight = insightViewModel.insight {
+                        MonthlyInsightCard(insight: insight)
+                    }
+                    TimelineView(.periodic(from: referenceDate, by: 60)) { context in
+                        OverviewCalendarCard(
+                            stats: stats, selectedMonth: selectedMonth,
+                            referenceDate: fixedReferenceDate ?? context.date, calendar: calendar)
+                    }
+                    if stats.personalRecord != nil || stats.improvement != nil {
+                        highlights(stats)
+                    }
+                    if !exerciseCardContents.isEmpty {
+                        exerciseRecords(featuredExerciseRecords(from: exerciseCardContents))
                     }
                 }
-                if let insight = insightViewModel.insight {
-                    MonthlyInsightCard(insight: insight)
-                }
-                TimelineView(.periodic(from: referenceDate, by: 60)) { context in
-                    OverviewCalendarCard(
-                        stats: stats, selectedMonth: selectedMonth,
-                        referenceDate: fixedReferenceDate ?? context.date, calendar: calendar)
-                }
-                if stats.personalRecord != nil || stats.improvement != nil {
-                    highlights(stats)
-                }
-                if !exerciseCardContents.isEmpty {
-                    exerciseRecords(featuredExerciseRecords(from: exerciseCardContents))
-                }
-                if adMode != .off {
-                    AdBannerView(
-                        mode: adMode, consent: adConsent,
-                        testFlightDiagnostic: testFlightAdDiagnostic,
-                        productionUnitTestEnabled: productionUnitTestEnabled, liveBanner: liveAdBanner
-                    )
-                } else if let testFlightAdDiagnostic {
-                    AdDebugPanel(lines: [
-                        testFlightAdDiagnostic,
-                        "Ad mode: off (no SDK initialization or ad request)",
-                    ])
-                }
+                AdBannerView(configuration: ads, consent: adConsent)
             }
             .padding(.horizontal, 18)
             .padding(.bottom, 28)
@@ -116,12 +104,10 @@ struct OverviewView: View {
             )
         }
         .task {
-            let resolution = await AdConfiguration.currentWithDiagnostics()
+            let resolution = await AdConfiguration.current()
             guard !Task.isCancelled else { return }
-            testFlightAdDiagnostic = resolution.testFlightDiagnostic
-            productionUnitTestEnabled = resolution.productionUnitTestEnabled
-            adMode = resolution.mode
-            if resolution.mode == .googleTest { await adConsent.prepare() }
+            ads = resolution
+            if resolution.mode.adUnitID != nil { await adConsent.prepare() }
         }
         .task(id: insightFacts) {
             await insightViewModel.generate(facts: insightFacts, using: insightGenerator)

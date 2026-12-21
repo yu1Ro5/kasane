@@ -84,6 +84,13 @@ final class KASANEUIScreenshotTests: XCTestCase {
         XCTAssertTrue(exerciseCopy.exists)
         XCTAssertFalse(exerciseCopy.isEnabled)
         addScreenshot(named: "workout-exercise-input", of: app)
+
+        app.terminate()
+        let bannerApp = launchApp(additionalArguments: ["--fixture", "smart-start", "--stub-overview-banner"])
+        let adInformation = bannerApp.buttons["この広告について・報告"]
+        XCTAssertTrue(scrollToHittable(adInformation, in: bannerApp))
+        XCTAssertTrue(bannerApp.staticTexts["overview-ad-label"].exists)
+        addScreenshot(named: "overview-banner", of: bannerApp)
     }
 
     /// Opt in only from the manual workflow (TEST_RUNNER_ is forwarded by xcodebuild).

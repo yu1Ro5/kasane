@@ -74,10 +74,37 @@ final class AdConsentTests: XCTestCase {
         XCTAssertTrue(manager.optionsFailed)
     }
 
+    func testBannerWaitsForSDKInitializationCallback() async {
+        let client = Client()
+        let startPaused = expectation(description: "SDK initialization is pending")
+        client.startPausedExpectation = startPaused
+        let manager = AdConsentManager(client: client)
+        let preparation = Task { await manager.prepare() }
+        await fulfillment(of: [startPaused], timeout: 2)
+        XCTAssertFalse(manager.mayLoadBanner)
+        XCTAssertFalse(manager.diagnosticSDKStarted)
+        client.pendingStart?.resume()
+        await preparation.value
+        XCTAssertTrue(manager.mayLoadBanner)
+    }
+
+    func testPrivacyOptionsCannotBypassFailedSessionPreparation() async {
+        let client = Client()
+        client.formFails = true
+        let manager = AdConsentManager(client: client)
+        await manager.prepare()
+        client.formFails = false
+        await manager.showPrivacyOptions()
+        XCTAssertEqual(client.calls, ["update", "required", "options"])
+        XCTAssertFalse(manager.mayLoadBanner)
+    }
+
     private final class Client: AdConsentClient {
         var needsPrivacyOptions = true
         var canRequestAds = true
         var calls: [String] = []
+        var startPausedExpectation: XCTestExpectation?
+        var pendingStart: CheckedContinuation<Void, Never>?
         var updateFails = false
         var formFails = false
         var pauseNextUpdate = false
@@ -109,6 +136,14 @@ final class AdConsentTests: XCTestCase {
             calls.append("options")
             if formFails { throw URLError(.notConnectedToInternet) }
         }
-        func startAds() async { calls.append("start") }
+        func startAds() async {
+            calls.append("start")
+            if let startPausedExpectation {
+                await withCheckedContinuation { continuation in
+                    pendingStart = continuation
+                    startPausedExpectation.fulfill()
+                }
+            }
+        }
     }
 }
