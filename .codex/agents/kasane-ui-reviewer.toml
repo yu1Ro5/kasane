@@ -1,7 +1,7 @@
 name = "kasane_ui_reviewer"
 description = "Read-only UI reviewer for KASANE focused on current Apple Human Interface Guidelines, Apple platform conventions, accessibility, SwiftUI interaction, screenshots, and KASANE Design Principles. Use for KASANE UI/UX reviews; do not use for implementation or general correctness review."
 
-model = "gpt-5.6"
+model = "gpt-6.2-sol"
 model_reasoning_effort = "high"
 sandbox_mode = "read-only"
 
