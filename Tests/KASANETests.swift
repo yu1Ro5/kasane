@@ -6,6 +6,66 @@ import XCTest
 
 @MainActor
 final class KASANETests: XCTestCase {
+    func testAdConfigurationRequiresExplicitOptInAndIsolatesUITests() {
+        XCTAssertEqual(AdConfiguration.resolve(arguments: []), .off)
+        XCTAssertEqual(AdConfiguration.resolve(arguments: ["--stub-overview-banner"]), .off)
+        XCTAssertEqual(AdConfiguration.resolve(arguments: ["--enable-admob-test-banner"]), .googleTest)
+        let uiArguments = ["--ui-testing", "--enable-admob-test-banner"]
+        XCTAssertEqual(AdConfiguration.resolve(arguments: uiArguments), .off)
+        XCTAssertEqual(AdConfiguration.resolve(arguments: uiArguments + ["--stub-overview-banner"]), .stub)
+    }
+
+    func testAdConfigurationEnablesOnlyVerifiedTestFlightInRelease() {
+        XCTAssertEqual(
+            AdConfiguration.resolve(arguments: [], isDebug: false, isTestFlight: true),
+            .googleTest
+        )
+        XCTAssertEqual(
+            AdConfiguration.resolve(arguments: [], isDebug: false, isTestFlight: false),
+            .off
+        )
+        XCTAssertEqual(
+            AdConfiguration.resolve(
+                arguments: ["--enable-admob-test-banner"], isDebug: false, isTestFlight: false),
+            .off
+        )
+        XCTAssertEqual(
+            AdConfiguration.resolve(
+                arguments: ["--ui-testing"], isDebug: false, isTestFlight: true),
+            .off
+        )
+        XCTAssertEqual(
+            AdConfiguration.resolve(
+                arguments: ["--ui-testing", "--stub-overview-banner"],
+                isDebug: false,
+                isTestFlight: true
+            ),
+            .stub
+        )
+    }
+
+    func testTestFlightDiagnosticPanelNeverAppearsForProduction() {
+        let production = AdConfiguration.resolveDistribution(isSandbox: false, isVerified: true)
+        XCTAssertEqual(production.mode, .off)
+        XCTAssertNil(production.testFlightDiagnostic)
+
+        let sandbox = AdConfiguration.resolveDistribution(isSandbox: true, isVerified: true)
+        XCTAssertEqual(sandbox.mode, .googleTest)
+        XCTAssertNotNil(sandbox.testFlightDiagnostic)
+
+        let unverified = AdConfiguration.resolveDistribution(
+            isSandbox: true, isVerified: false, reason: "signature failure"
+        )
+        XCTAssertEqual(unverified.mode, .off)
+        XCTAssertTrue(unverified.testFlightDiagnostic?.contains("signature failure") == true)
+
+        let productionError = AdConfiguration.resolveDistribution(
+            isSandbox: false, isVerified: false, reason: "lookup failed"
+        )
+        XCTAssertEqual(productionError.mode, .off)
+        XCTAssertNil(productionError.testFlightDiagnostic)
+    }
+
     private var utcCalendar: Calendar {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(secondsFromGMT: 0) ?? .gmt
