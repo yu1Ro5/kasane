@@ -12,9 +12,9 @@ enum AdConfiguration: Equatable {
     static let kasaneApplicationID = "ca-app-pub-6618364445291146~2260915290"
 
     // Set each to the exact approved marketing version in a release PR.
-    // The TestFlight value is an operator attestation, since the SDK cannot read AdMob test mode.
-    private static let testFlightApprovedVersion: String? = nil
-    private static let appStoreApprovedVersion: String? = nil
+    // AdMob test mode is managed separately from the TestFlight build.
+    private static let testFlightApprovedVersion: String? = "0.1.5"
+    private static let appStoreApprovedVersion: String? = "0.1.5"
 
     var adUnitID: String? {
         switch self {
@@ -53,8 +53,7 @@ enum AdConfiguration: Equatable {
                 return resolveDistribution(
                     environment: transaction.environment, verified: true,
                     version: bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
-                    applicationID: bundle.object(forInfoDictionaryKey: "GADApplicationIdentifier") as? String,
-                    testFlightVersion: testFlightApprovedVersion, appStoreVersion: appStoreApprovedVersion
+                    applicationID: bundle.object(forInfoDictionaryKey: "GADApplicationIdentifier") as? String
                 )
             case .unverified(let transaction, let error):
                 return resolveDistribution(
@@ -77,8 +76,8 @@ enum AdConfiguration: Equatable {
         verified: Bool,
         version: String? = nil,
         applicationID: String? = nil,
-        testFlightVersion: String? = nil,
-        appStoreVersion: String? = nil,
+        testFlightVersion: String? = testFlightApprovedVersion,
+        appStoreVersion: String? = appStoreApprovedVersion,
         failure: String? = nil
     ) -> AdConfigurationResolution {
         let sandbox = environment == .sandbox
@@ -95,7 +94,7 @@ enum AdConfiguration: Equatable {
             return AdConfigurationResolution(
                 mode: enabled ? .testFlight : .off,
                 testFlightDiagnostic: enabled
-                    ? "StoreKit: verified sandbox; AdMob test mode attested for \(testFlightVersion)"
+                    ? "StoreKit: verified sandbox; ads enabled for \(testFlightVersion)"
                     : "StoreKit: verified sandbox; ad gate closed (version approval or app ID)"
             )
         }

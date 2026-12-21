@@ -38,6 +38,20 @@ final class AdConfigurationTests: XCTestCase {
         XCTAssertNil(disabledTestFlight.testFlightDiagnostic)
     }
 
+    func testReleaseConfigurationEnablesAdsForVersion015() {
+        for (environment, mode): (AppStore.Environment, AdConfiguration) in [
+            (.sandbox, .testFlight), (.production, .appStore),
+        ] {
+            let resolution = AdConfiguration.resolveDistribution(
+                environment: environment, verified: true, version: "0.1.5",
+                applicationID: AdConfiguration.kasaneApplicationID
+            )
+            XCTAssertEqual(resolution.mode, mode)
+            XCTAssertEqual(resolution.mode.adUnitID, "ca-app-pub-6618364445291146/3680895441")
+            XCTAssertEqual(resolution.testFlightDiagnostic != nil, mode == .testFlight)
+        }
+    }
+
     func testUnapprovedUnknownOrUnverifiedDistributionsAreOff() {
         for environment: AppStore.Environment? in [.sandbox, .production, .xcode, nil] {
             XCTAssertEqual(resolve(environment).mode, .off)
