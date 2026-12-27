@@ -15,15 +15,14 @@ struct WorkoutExerciseInputView: View {
 
     @State private var editDrafts: [UUID: SetEntryDraft] = [:]
     @State private var isSaving = false
+    @State private var scrollToDraftAfterSave = false
     @State private var isConfirmingDeletion = false
     @State private var errorTitle = ""
     @State private var errorMessage: String?
     @FocusState private var focusedInput: WorkoutInputFocus?
 
     private var entry: ExerciseEntry? {
-        observedExerciseEntries.first {
-            $0.workoutSession?.id == session.id && $0.exercise?.id == exercise.id
-        }
+        session.exerciseEntries.first { $0.exercise?.id == exercise.id }
     }
 
     private var setEntries: [SetEntry] {
@@ -58,10 +57,12 @@ struct WorkoutExerciseInputView: View {
     }
 
     private var inputSuggestions: [String] {
-        guard let focusedInput, focusedInput.exerciseID == inputIdentity else { return [] }
+        guard let focusedInput else { return [] }
         let index: Int
         if let identity = focusedInput.savedSetIdentity {
-            guard let savedIndex = setEntries.firstIndex(where: { $0.id == identity.setID }) else { return [] }
+            guard identity.exerciseID == entry?.id,
+                let savedIndex = setEntries.firstIndex(where: { $0.id == identity.setID })
+            else { return [] }
             index = savedIndex
         } else {
             index = setEntries.count
@@ -125,7 +126,7 @@ struct WorkoutExerciseInputView: View {
                     HStack {
                         Spacer()
                         Button {
-                            addSet(using: proxy)
+                            addSet()
                         } label: {
                             Text("＋ セットを追加")
                                 .padding(.horizontal, 12)
@@ -133,7 +134,7 @@ struct WorkoutExerciseInputView: View {
                         }
                         .buttonStyle(.bordered)
                         .accessibilityLabel("セットを追加")
-                        .accessibilityIdentifier("add-set-button-\(inputIdentity.uuidString)")
+                        .accessibilityIdentifier("add-set-button-\(draftAccessibilityID.uuidString)")
                         .disabled(!canAddSet)
                         .accessibilityHint("入力した重量と回数を保存します")
                         Spacer()
@@ -172,17 +173,17 @@ struct WorkoutExerciseInputView: View {
                     }
                 }
                 ToolbarItemGroup(placement: .keyboard) {
-                    if focusedInput != nil {
+                    if let focus = focusedInput {
                         ForEach(inputSuggestions, id: \.self) { value in
-                            Button(value) { applySuggestion(value) }
+                            Button(value) { applySuggestion(value, for: focus) }
                                 .font(.caption)
-                                .accessibilityLabel(focusedInput?.isReps == true ? "\(value)回" : "\(value) kg")
+                                .accessibilityLabel(focus.isReps ? "\(value)回" : "\(value) kg")
                                 .accessibilityIdentifier(
-                                    "\(focusedInput?.isReps == true ? "rep" : "weight")-suggestion-\(value)"
+                                    "\(focus.isReps ? "rep" : "weight")-suggestion-\(value)"
                                 )
                         }
                         Spacer()
-                        Button("次へ") { advanceFocus(using: proxy) }
+                        Button("次へ") { advanceFocus() }
                         Button("完了") { focusedInput = nil }
                     }
                 }
@@ -201,11 +202,18 @@ struct WorkoutExerciseInputView: View {
             .onChange(of: focusedInput) { oldValue, newValue in
                 saveSetWhenLeaving(oldValue, for: newValue)
             }
+            .onChange(of: setEntries.count) {
+                guard scrollToDraftAfterSave else { return }
+                scrollToDraftAfterSave = false
+                if let focusedInput, focusedInput.savedSetIdentity == nil {
+                    proxy.scrollTo(draftScrollTarget)
+                }
+            }
             .onDisappear { focusedInput = nil }
         }
     }
 
-    private var inputIdentity: UUID {
+    private var draftAccessibilityID: UUID {
         entry?.id ?? exercise.id
     }
 
@@ -234,15 +242,16 @@ struct WorkoutExerciseInputView: View {
     }
 
     private var draftRow: some View {
+        // 最初の保存でExerciseEntryが作られても、同じ入力行のフォーカスを維持する。
         WorkoutEditableSetRow(
             setNumber: (setEntries.map(\.order).max() ?? -1) + 2,
             draft: draft,
             focusedInput: $focusedInput,
-            weightFocus: .draftWeight(exerciseID: inputIdentity),
-            repsFocus: .draftReps(exerciseID: inputIdentity),
+            weightFocus: .draftWeight(exerciseID: exercise.id),
+            repsFocus: .draftReps(exerciseID: exercise.id),
             emphasizesDraft: true,
-            weightIdentifier: "draft-weight-input-\(inputIdentity.uuidString)",
-            repsIdentifier: "draft-reps-input-\(inputIdentity.uuidString)"
+            weightIdentifier: "draft-weight-input-\(draftAccessibilityID.uuidString)",
+            repsIdentifier: "draft-reps-input-\(draftAccessibilityID.uuidString)"
         )
         .padding(.vertical, 4)
         .padding(.horizontal, 8)
@@ -255,7 +264,7 @@ struct WorkoutExerciseInputView: View {
     }
 
     private var canAddSet: Bool {
-        draft.wrappedValue.values() != nil && !isSaving
+        draft.wrappedValue.values() != nil && !isSaving && errorMessage == nil
     }
 
     private var draftScrollTarget: String {
@@ -273,54 +282,35 @@ struct WorkoutExerciseInputView: View {
         Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })
     }
 
-    private func addSet(using proxy: ScrollViewProxy) {
+    private func addSet() {
         guard canAddSet else { return }
-        let entryIDBeforeCommit = entry?.id
-        let draftToCommit = draft.wrappedValue
         isSaving = true
+        defer { isSaving = false }
         do {
-            guard
-                let focusedEntry = try WorkoutExerciseService(context: modelContext)
-                    .commitCurrentSetIfNeeded(
-                        draft: draftToCommit,
-                        for: exercise,
-                        in: session
-                    )
+            guard try WorkoutExerciseService(context: modelContext)
+                .commitCurrentSetIfNeeded(for: exercise, in: session, draftStore: draftStore) != nil
             else {
-                isSaving = false
                 return
             }
-            draftStore.removeCommittedDraft(
-                for: exercise.id,
-                entryIDBeforeCommit: entryIDBeforeCommit,
-                in: session.id
-            )
-            Task { @MainActor in
-                await Task.yield()
-                focusedInput = .draftWeight(exerciseID: focusedEntry.id)
-                withAnimation {
-                    proxy.scrollTo(draftScrollTarget, anchor: .center)
-                }
-                isSaving = false
-            }
+            scrollToDraftAfterSave = true
+            focusedInput = .draftWeight(exerciseID: exercise.id)
         } catch {
-            isSaving = false
             errorTitle = "セットを保存できませんでした"
             errorMessage = error.localizedDescription
         }
     }
 
-    private func advanceFocus(using proxy: ScrollViewProxy) {
+    private func advanceFocus() {
         guard let currentFocus = focusedInput else { return }
-        if currentFocus.isDraftReps(exerciseID: inputIdentity) {
-            addSet(using: proxy)
+        if currentFocus.isDraftReps(exerciseID: exercise.id) {
+            addSet()
             return
         }
 
         guard
             let nextFocus = currentFocus.nextInput(
                 savedSetIDs: setEntries.map(\.id),
-                draftExerciseID: inputIdentity
+                draftExerciseID: exercise.id
             )
         else { return }
         if let identity = currentFocus.savedSetToCommit(whenMovingTo: nextFocus) {
@@ -329,20 +319,21 @@ struct WorkoutExerciseInputView: View {
         focusedInput = nextFocus
     }
 
-    private func applySuggestion(_ value: String) {
-        guard let focusedInput else { return }
-        if let identity = focusedInput.savedSetIdentity {
-            guard identity.exerciseID == inputIdentity,
+    private func applySuggestion(_ value: String, for focus: WorkoutInputFocus) {
+        // フォーカス切り替え前に表示していた候補の操作は受け付けない。
+        guard focus == focusedInput, !isSaving, errorMessage == nil else { return }
+        if let identity = focus.savedSetIdentity {
+            guard identity.exerciseID == entry?.id,
                 let setEntry = setEntries.first(where: { $0.id == identity.setID })
             else { return }
             var updatedDraft = editDrafts[identity.setID] ?? .savedValues(from: setEntry)
-            if focusedInput.isReps { updatedDraft.reps = value } else { updatedDraft.weight = value }
+            if focus.isReps { updatedDraft.reps = value } else { updatedDraft.weight = value }
             editDrafts[identity.setID] = updatedDraft
         } else {
-            guard focusedInput.exerciseID == inputIdentity else { return }
             var updatedDraft = draft.wrappedValue
-            if focusedInput.isReps { updatedDraft.reps = value } else { updatedDraft.weight = value }
+            if focus.isReps { updatedDraft.reps = value } else { updatedDraft.weight = value }
             draft.wrappedValue = updatedDraft
+            advanceFocus()
         }
     }
 
@@ -498,14 +489,6 @@ enum WorkoutInputFocus: Hashable {
     case draftReps(exerciseID: UUID)
     case savedWeight(exerciseID: UUID, setID: UUID)
     case savedReps(exerciseID: UUID, setID: UUID)
-
-    var exerciseID: UUID {
-        switch self {
-        case .draftWeight(let exerciseID), .draftReps(let exerciseID),
-            .savedWeight(let exerciseID, _), .savedReps(let exerciseID, _):
-            exerciseID
-        }
-    }
 
     var savedSetIdentity: SavedSetIdentity? {
         switch self {

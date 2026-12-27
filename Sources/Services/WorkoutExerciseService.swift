@@ -20,6 +20,23 @@ struct WorkoutExerciseService {
         self.save = save ?? { try context.save() }
     }
 
+    /// 画面のDraftを確定し、保存に成功したときだけ入力を消去する。
+    @discardableResult
+    func commitCurrentSetIfNeeded(
+        for exercise: Exercise,
+        in session: WorkoutSession,
+        draftStore: WorkoutDraftStore
+    ) throws -> ExerciseEntry? {
+        let entryID = session.exerciseEntries.first { $0.exercise?.id == exercise.id }?.id
+        let draft = entryID.map { draftStore.draft(for: $0, in: session.id) }
+            ?? draftStore.pendingDraft(for: exercise.id, in: session.id)
+        guard let entry = try commitCurrentSetIfNeeded(draft: draft, for: exercise, in: session) else {
+            return nil
+        }
+        draftStore.removeCommittedDraft(for: exercise.id, entryIDBeforeCommit: entryID, in: session.id)
+        return entry
+    }
+
     /// 有効な未確定Draftがあれば、既存種目への追加または最初のセットとして保存する。
     ///
     /// 空または不完全なDraftは保存せず、`nil`を返す。
@@ -32,7 +49,7 @@ struct WorkoutExerciseService {
         guard draft.values() != nil else { return nil }
 
         if let entry = session.exerciseEntries.first(where: { $0.exercise?.id == exercise.id }) {
-            _ = try WorkoutSetService(context: context).add(draft: draft, to: entry)
+            _ = try WorkoutSetService(context: context, save: save).add(draft: draft, to: entry)
             return entry
         }
 
