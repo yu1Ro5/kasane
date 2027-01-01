@@ -8,7 +8,7 @@ protocol AdConsentClient {
     func update() async throws
     func presentRequiredForm() async throws
     func presentOptions() async throws
-    func startAds() async
+    func startAds() async throws
 }
 
 @MainActor
@@ -64,12 +64,14 @@ final class AdConsentManager {
             }
             try await client.presentRequiredForm()
             try Task.checkCancellation()
-            await applyConsent()
+            try await applyConsent()
             didPrepare = !Task.isCancelled
         } catch {
             // Require a successful update and form flow in this session, even with cached consent.
             mayLoadBanner = false
-            diagnosticStage = "UMP: consent preparation failed"
+            diagnosticStage =
+                diagnosticStage == "GMA: initializing"
+                ? "GMA: initialization failed" : "UMP: consent preparation failed"
             diagnosticCanRequestAds = client.canRequestAds
             let nsError = error as NSError
             diagnosticError = "\(nsError.domain) (\(nsError.code)): \(nsError.localizedDescription)"
@@ -86,20 +88,28 @@ final class AdConsentManager {
         defer { isBusy = false }
         do {
             try await client.presentOptions()
-            guard didPrepare else {
-                diagnosticStage = "UMP: session consent preparation has not succeeded"
-                return
-            }
-            await applyConsent()
         } catch {
             optionsFailed = true
             diagnosticStage = "UMP: privacy options failed"
             let nsError = error as NSError
             diagnosticError = "\(nsError.domain) (\(nsError.code)): \(nsError.localizedDescription)"
+            return
+        }
+        guard didPrepare else {
+            diagnosticStage = "UMP: session consent preparation has not succeeded"
+            return
+        }
+        do {
+            try await applyConsent()
+        } catch {
+            // The form succeeded; do not tell the user that opening privacy settings failed.
+            diagnosticStage = "GMA: initialization failed"
+            let nsError = error as NSError
+            diagnosticError = "\(nsError.domain) (\(nsError.code)): \(nsError.localizedDescription)"
         }
     }
 
-    private func applyConsent() async {
+    private func applyConsent() async throws {
         needsPrivacyOptions = client.needsPrivacyOptions
         diagnosticCanRequestAds = client.canRequestAds
         guard client.canRequestAds else {
@@ -108,7 +118,7 @@ final class AdConsentManager {
         }
         if !startedSDK {
             diagnosticStage = "GMA: initializing"
-            await client.startAds()
+            try await client.startAds()
             startedSDK = true
             diagnosticSDKStarted = true
         }

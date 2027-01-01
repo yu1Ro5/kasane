@@ -1,70 +1,76 @@
-# KASANE 0.1.5 の広告配信と運用
+# KASANE 0.2.0 の広告配信と運用
 
-#235で導入した公式テストバナーを基に、#236では概要のスクロール末尾に320 × 50ptのバナーを1枠表示する。公式テスト広告のTestFlight実機表示はビルド321で確認済み（#265、#266）。以下の配布設定と外部サービスの準備状況は、今回のPRでは未確認。
+概要のスクロール末尾に320 × 50ptのバナーを1枠表示する。0.2.0ではTestFlightをGoogle公式テストID、本番をKASANE本番IDへ分離する。本資料の管理画面の現況は2027年1月1日に本人から確認された情報であり、このPRで管理画面の変更や配信操作は行わない。
 
 ## 配信設定
 
 | 環境 | 条件と動作 |
 | --- | --- |
-| Debug | 既定OFF。Run引数 `--enable-admob-test-banner` を指定した場合、Google公式固定バナー `ca-app-pub-3940256099942544/2934735716` を使用 |
+| Debug | 既定OFF。Run引数 `--enable-admob-test-banner` を指定した場合だけ公式テストバナー |
 | CI・UIテスト・Releaseシミュレーター | OFF。UIテストは `--ui-testing --stub-overview-banner` で通信なしのスタブ |
-| TestFlight | 検証済みのStoreKit sandbox、KASANE専用App ID、承認済みバージョンの一致を条件に本番ユニットを使用。該当バージョンのAdMobテストモードが必須 |
-| App Store | 検証済みのStoreKit production、KASANE専用App ID、承認済みバージョンの一致を条件に本番ユニットを使用 |
-| 検証不能・未知の配布環境、UMP失敗・広告許可なし、SDK初期化待ち | OFF |
+| TestFlight 0.2.0 | 検証済みStoreKit sandbox、KASANE App ID、承認バージョンの一致で公式テストバナー `ca-app-pub-3940256099942544/2934735716`。診断とバナータップ無効化を維持 |
+| App Store 0.2.0 | 検証済みStoreKit production、KASANE App ID、承認バージョンの一致で本番ユニット `ca-app-pub-6618364445291146/3680895441` |
+| 未検証・未知環境・ID不一致・バージョン不一致 | OFF。本番でテストIDへ切り替えるフォールバックは設けない |
+| UMP失敗・広告許可なし・SDK初期化待ちまたは失敗 | OFF |
 
-- KASANE専用App IDは `ca-app-pub-6618364445291146~2260915290`。本番ユニットは `ca-app-pub-6618364445291146/3680895441`。Google Mobile Ads 13.12.0とUMP 3.1.0をSPMで固定する。
-- [AdConfiguration.swift](../../Sources/Services/AdConfiguration.swift) の `testFlightApprovedVersion` と `appStoreApprovedVersion` はどちらも `"0.1.5"`。設定はビルドに含まれる。AdMobのテストモードは管理画面で設定し、SDKから設定状態を照合できない。
-- 既存のGADDelayAppMeasurementInitを維持する。地域別UMPの更新と必要なフォームが成功し、`canRequestAds` が真になってからSDKを初期化する。初期化コールバックの後、広告ロード直前にもUMPを確認する。概要末尾の「広告のプライバシー設定」で選択を開き直す間はバナーを外す。
-- 広告リクエストにWorkout、HealthKit、種目、重量、回数、統計、Replay、履歴を渡さない。パーソナライズとPublisher first-party IDを初期化前に無効にし、広告コンテンツ評価の上限を `general` にする。ATTは要求しない。SDKがIDFA以外の情報を処理する可能性は残る。
-- 広告の表示中は「広告」と「この広告について・報告」を表示する。ロード中と失敗時は広告の高さを確保しない。TestFlightのロード失敗時は診断を表示し、コピーできる。TestFlightではバナーのタップを無効にする。
+- KASANE App IDは `ca-app-pub-6618364445291146~2260915290`。Google Mobile Ads 13.12.0とUMP 3.1.0をSPMで固定する。SDK更新PR #263は本リリースに含めない。
+- [AdConfiguration.swift](../../Sources/Services/AdConfiguration.swift) の両承認バージョンは `"0.2.0"`。この承認はビルドに含まれ、遠隔変更できない。既存0.1.5のバイナリや管理画面テストモードは変更しない。
+- `GADDelayAppMeasurementInit` を維持する。UMP更新と必要フォームが成功し、`canRequestAds` が真になってからSDKを初期化する。初期化コールバックのGoogle SDK状態がreadyの場合だけ許可し、ロード直前にもUMPを確認する。
+- 初期化前に `coarseLocationCollectionEnabled = false`、パーソナライズ無効、Publisher first-party ID無効、`maxAdContentRating = .general` を設定する。位置権限による概略位置の自動収集を無効にするが、IP由来の地域推定まで停止するとは断定しない。
+- 広告リクエストにWorkout、HealthKit、AI入力、種目、重量、回数、統計、Replay、履歴を渡さない。ATT要求とIDFA取得のアプリ独自処理はないが、これだけでTrackingなしとは判断しない。
+- ロード中・失敗時は広告の高さを確保しない。同意変更中はバナーを取り外し、完了後の許可を確認する。TestFlightの失敗診断はコピーできる。
 
-公式資料（2026-12-21確認）
-[Google SDK導入](https://developers.google.com/admob/ios/quick-start) · [固定バナー](https://developers.google.com/admob/ios/banner) · [テスト広告](https://developers.google.com/admob/ios/test-ads) · [UMP](https://developers.google.com/admob/ios/privacy) · [ターゲティング制御](https://developers.google.com/admob/ios/targeting) · [ATTとPublisher first-party ID](https://developers.google.com/admob/ios/privacy/strategies) · [Apple AppTransaction](https://developer.apple.com/documentation/storekit/apptransaction/environment)
+[SDK導入](https://developers.google.com/admob/ios/quick-start) · [公式テスト広告](https://developers.google.com/admob/ios/test-ads) · [UMP](https://developers.google.com/admob/ios/privacy) · [設定API](https://developers.google.com/admob/ios/targeting) · [初期化状態](https://developers.google.com/admob/ios/mediation)
 
-## AdMob の準備
+## AdMobと配信先の現況
 
-1. 「アプリ → KASANE → アプリの設定」で公開中のKASANEのApp Store掲載情報と紐付ける。アプリIDとバナーユニットIDを照合する。
-2. 「プライバシーとメッセージ」で、対象地域向けの同意メッセージ（EEA・英国・スイス、対象となる米国州など）を設定して公開する。配信先の地域、言語、ベンダー、選択肢を確認し、ATTを起動するIDFAメッセージは使用しない。表示、拒否、再選択を実機で検証する。
-3. App Store ConnectのマーケティングURLを、管理できる開発者サイトに設定する。AdMobが表示する認定販売者行をサイトのルート `/app-ads.txt` に公開し、AdMobの `app-ads.txt` 画面で検出と認証を確認する。GitHub Pagesの場合も、AdMobがクロールするURLでファイルを取得できることを確認する。
-4. アプリ審査の完了を待ち、AdMobの準備状況が「準備完了」であることとポリシーセンターに未解決の配信制限がないことを確認する。広告ブロック設定もアプリの年齢レーティングに合わせる。
-5. 内部検証前に「設定 → テストアプリ → テストアプリを追加」でKASANEの **0.1.5** のみを指定し、Test modeをオンにする。公開中の0.1.4は含めない。対象バナーはAdMob Networkのみで運用し、「自動更新」を無効にする。広告を有効にしたTestFlightビルドを配布する前に、これらの設定を確認する。
+- 日本のみ配信。欧州GDPRフォームは公開済み。対象地域のUMP表示・拒否・再選択は実機で確認する。ATTを起動するIDFAメッセージは使用しない。
+- アプリは準備完了、本番ID一致、ポリシー問題なしと本人から確認済み。`app-ads.txt` はドメイン直下に公開済みで、広告リクエストは未検出。公開後に検出・認証状況を確認する。
+- バナー自動更新はGoogle最適化でON。本人の方針に従い本番もONとする。初回ロード直前の独自許可確認を、自動更新ごとの確認とみなさない。同意変更でのビュー破棄、バックグラウンド・画面遷移、ロード失敗時の安全性を実機で確認する。
+- **0.1.5の管理画面テストモードは維持する。** 0.2.0のTestFlightは専用テストIDのため管理画面テストモードを必要としない。公開時は0.2.0のテストモードOFFを確認する。
+- 管理画面の広告評価上限は現況MA。コードはGであり、管理画面もGへ揃えることを推奨する。既存0.1.5に影響する変更は、このPRでは行わない。
 
-[アプリ審査](https://support.google.com/admob/answer/12206349) · [app-ads.txt認証](https://support.google.com/admob/answer/14538460) · [バナー自動更新](https://support.google.com/admob/answer/3245199) · [アプリ単位テストモード](https://support.google.com/admob/answer/17080939?hl=en)
+[app-ads.txt認証](https://support.google.com/admob/answer/14538460) · [自動更新](https://support.google.com/admob/answer/3245199) · [バージョン単位のテストモード](https://support.google.com/admob/answer/17080939?hl=en)
 
-## App Store Connect の申告と審査
+## Privacy ManifestとApp Store Connect申告
 
-1. 「KASANE → App Privacy」で、最終の署名済みReleaseアーカイブからXcode OrganizerのPrivacy Reportを生成し、SDKマニフェスト、Googleの開示、実機での通信と照合する。[Apple App Privacy](https://developer.apple.com/app-store/app-privacy-details/) · [第三者SDK要件](https://developer.apple.com/support/third-party-SDK-requirements/) · [Googleの開示](https://developers.google.com/admob/ios/privacy/data-disclosure)
-2. 次の項目を申告候補とし、データごとに収集の有無、利用目的、ユーザーとの関連付け、Trackingを確定する。「収集なし」で先に提出しない。連絡先など、広告報告でユーザーが開発者に直接提供するデータも、申告要否をAppleの条件で確認する。
-3. 更新した[プライバシーポリシー](../site/privacy/index.html)を公開し、App Store ConnectのPrivacy Policy URLとアプリ内の「設定 → プライバシーポリシー」から開けることを確認する。年齢レーティングの回答も確認する。
-4. App Review Notesに、表示箇所、UMPの再選択、報告手段、年齢制限と非パーソナライズ、トレーニングデータの扱い、配布環境による表示の条件を書く。Apple 2.5.18の広告ごとのターゲティング情報について、実広告のAdChoices等で、使用した情報をアプリを離れずに確認できるか検証する。アプリ内の説明はKASANEの広告方針を案内する。SDKの表示によって要件を満たせない広告が配信される場合は収益化を保留する。報告受信後は、必要に応じてAdMobの広告レビューセンターで該当広告をブロックし、Googleへ報告する。[App Review Guidelines 2.5.18・5.1.3](https://developer.apple.com/app-store/review/guidelines/) · [AdMob広告レビューセンター](https://support.google.com/admob/answer/7672109)
-
-| マニフェスト | 最終アーカイブで照合する内容 |
+| マニフェスト | 照合する内容 |
 | --- | --- |
-| KASANE | `Sources/PrivacyInfo.xcprivacy` はアプリ自身の収集項目が空、Trackingはfalse。SDKの宣言はそれぞれのバンドルに含まれる |
-| Google Mobile Ads 13.12.0 | 概略位置、端末ID、広告データ、操作を関連付けありと宣言。クラッシュ、性能、その他の診断も宣言。第三者広告、開発者広告、分析の目的は項目別に確認する。端末IDにTrackingの宣言がある。ATT未要求、PPT無効化設定、Publisher first-party ID無効化だけで実際のTracking有無を確定しない。Required Reason APIは起動時間、UserDefaults、ディスク容量 |
-| UMP 3.1.0 | 概略位置、操作、性能データをアプリ機能目的・関連付けなし・Trackingなしと宣言。Required Reason APIはUserDefaults |
+| KASANE | アプリ自身のUserDefaultsに `CA92.1` を宣言。用途はSchemaVersionMarkerStoreの `lastSuccessfulSchemaVersion`、WorkoutEndReminderPreferencesの `permissionExplanationShown` / `pendingTappedWorkoutID`。自身の収集項目は空、Trackingはfalseで、SDKの宣言を代替しない |
+| Google Mobile Ads 13.12.0 | 概略位置、端末ID、広告データ、操作は関連付けあり。クラッシュ、性能、その他診断も宣言。第三者広告・開発者広告・分析の目的は項目ごとに照合。端末IDにTracking宣言あり。Required Reason APIは起動時間、UserDefaults、ディスク容量 |
+| UMP 3.1.0 | 概略位置、操作、性能をアプリ機能目的・関連付けなし・Trackingなしと宣言。Required Reason APIはUserDefaults |
 
-署名とマニフェストの要件、初期化前を含む端末上の挙動、SDK設定、実際のTrackingの有無を照合する。追跡が必要と判明した場合は広告をOFFのままにし、設定または配信方式を見直す。
+SDK付属のManifestは改変しない。上表は固定SDKのローカルManifestとGoogleの開示を照合した内容で、最終署名済みアーカイブのPrivacy Reportの代わりにはならない。Googleの開示は性能データの関連付けなど、Manifestと記述の粒度が異なる。最終成果物と実際の処理を確認し、項目別の目的・関連付け・Trackingを確定する。
 
-## Xcode Cloud による内部TestFlight配信
+**Tracking申告を確定するまで審査提出しない。** ATT未要求、PPT無効、Publisher first-party ID無効だけで「収集なし」「Trackingなし」と申告しない。追跡が必要と判明した場合は収益化を保留し、広告OFFの修正または配信方式の見直しを行う。
 
-- 「App Store Connect → KASANE → Xcode Cloud → Workflows」で既存ワークフローを開き、Branch Changesは `main`、ArchiveはiOSの `KASANE`、Deployment Preparationは **TestFlight (Internal Testing Only)**、Post-Actionsは対象の内部テスターグループを確認する。
-- 従来の `ci_post_clone.sh` がXcodeGenを実行し、`KASANE` スキームで通常の `Release` をArchiveする。広告用の環境変数は不要。マージ後にArchive構成とビルド番号、内部グループへの配信を照合する。
-- 内部限定のビルドはApp Store提出に使えない。公開時は既存ワークフローを維持し、別のApp Store用ワークフローまたはApp Store Connect配布のArchiveで、公開条件を満たしたReleaseを用意する。
+[Googleの開示](https://developers.google.com/admob/ios/privacy/data-disclosure) · [Apple App Privacy](https://developer.apple.com/app-store/app-privacy-details/) · [第三者SDK要件](https://developer.apple.com/support/third-party-SDK-requirements/) · [公開ポリシー](../site/privacy/index.html)
 
-[Xcode Cloudのアクション](https://developer.apple.com/documentation/xcode/configuring-your-xcode-cloud-workflow-s-actions) · [内部テスター](https://developer.apple.com/help/app-store-connect/test-a-beta-version/add-internal-testers/) · [Appleの配布手順](https://developer.apple.com/documentation/xcode/distributing-your-app-for-beta-testing-and-releases/)
+## Xcode Cloudの運用
 
-## TestFlightの最終確認と公開への移行
+本人と確認した現行の「Upload TestFlight」は、Deployment PreparationがApp Store Connect、Post-Actionsが内部TestFlightであり、現行ワークフローの成果物で審査提出可能。別ワークフローの作成は不要。内部TestFlightへのポストアクションと、内部テスト専用の配信準備を混同しない。
 
-1. AdMobの0.1.5テストモードと対象ユニットを確認し、内部TestFlightの0.1.5とビルド番号を照合する。概要末尾で1枠と「Test mode」ラベルを確認する。ラベルがなければ広告をタップせず、アプリを終了して検証を止める。
-2. UMPの地域別フォーム、再選択、更新エラーとオフラインを確認する。失敗時は診断をコピーし、ビルド、地域、接続条件と合わせて記録する。小型端末、回転、Dark Mode、Dynamic Type、画面遷移、Workout保存、Replay、報告導線を確認する。
-3. テスト終了後、広告を有効にした同じバージョンのTestFlightビルドの追加配信を止め、既存のビルドをTestFlightで期限切れにし、テスターにアプリの終了と該当ビルドの削除または広告OFF版への更新を依頼する。期限切れだけで通信の即時停止を判断しない。
-4. **0.1.5のテストモードは同じバージョンのApp Store版にも適用される。** 旧TestFlightビルドが使用されていないことを確認してからテストモードを解除する。停止を確認できなければ、解除と0.1.5の収益化を見送る。新しいマーケティングバージョンを使う場合はAdMob設定と承認バージョンを照合し直す。
-5. AdMobの準備完了、プライバシー申告、審査要件、実機検証を確認後、App Store提出用のReleaseを審査に提出する。App Store版にテストモード表示や診断パネルがないことを確認する。公開後はAdMobのレポートとポリシーセンターでリクエスト、表示、配信制限を監視する。自分の広告をクリックしたり、繰り返しリクエストしたりしない。
+既存 `ci_post_clone.sh` がXcodeGenを実行し、`KASANE` のReleaseをArchiveする。マージ後に本人が対象mainコミット、0.2.0、ビルド番号、署名、配信準備、内部グループを確認する。このPRではXcode Cloudを手動実行しない。
+
+[AppleのXcode Cloudアクション](https://developer.apple.com/documentation/xcode/configuring-your-xcode-cloud-workflow-s-actions)
+
+## リリース前チェックリスト
+
+マージ後、本人が以下を実施して証拠を記録する。実機、最終署名済みアーカイブ、管理画面の確認は、このPRのローカルテストだけでは完了しない。
+
+1. TestFlight 0.2.0とビルド番号を照合し、公式テストIDとテスト広告表示を確認。診断とタップ無効化を確認し、テスト表示を確認できなければ終了する。本番広告を検証目的でロード・クリックしない。
+2. UMPの地域別フォーム、拒否、再選択、更新エラー、オフライン、SDK初期化待ち・失敗時を確認。広告ロード中・失敗時・同意変更中に不適切な空白や残存バナーがないことを確認する。
+3. 公式テスト広告で観察できる範囲で、更新中の画面遷移、バックグラウンド復帰、同意変更後の停止を確認。本番ユニット固有のGoogle最適化による更新挙動は未検証として区別する。小型端末、Dark Mode、Dynamic Type、VoiceOver、Workout保存、Replayへの影響を確認する。
+4. 「この広告について・報告」、メール報告導線を確認。TestFlightではバナータップを無効にしているため、AdChoicesを開く操作は検証できない。本人が別途許可したDebugの公式テスト広告（`.googleTest`）で、広告別のAdChoices等から利用情報をアプリ内で確認できるか、可能な範囲で検証する。一般的な説明だけでApple 2.5.18を満たしたとは扱わない。テスト広告で確認不能な場合は未確認として収益化を保留する。
+5. 最終署名済みReleaseアーカイブの0.2.0、App ID、SDK固定版、全Manifestと署名を確認し、OrganizerのPrivacy Reportを生成。Googleの開示、実処理、ASC収集ラベル、Tracking申告、広告有無、年齢制限申告と照合する。
+6. 改訂ポリシーの公開URL、ASCのPolicy URL、アプリ内リンクを照合。広告報告で任意提供される連絡先等もAppleの申告条件で確認。App Review Notesに表示箇所、同意変更、報告、データ用途、配布環境の条件を記載する。
+7. **⑦ AdMob配信設定**：本番ID、準備完了、ポリシーセンター、自動更新ON（Google最適化）、広告ソース、評価上限G推奨を確認。既存0.1.5に影響する変更を行わない。
+8. **⑧ テストモード**：0.1.5はONを維持。0.2.0の公開時はOFFを確認。TestFlightは公式テストIDで安全に分離する。
+9. **⑨ 同意・サイト**：日本のみ配信、公開済み欧州GDPRフォーム、IDFAメッセージ不使用、ドメイン直下のapp-ads.txtと認証・検出状況、ポリシー公開を確認する。
+10. **⑩ ASC・配信準備**：Privacy Reportと収集ラベル・Tracking・広告有無・年齢制限申告を確定。現行Upload TestFlightのApp Store Connect準備と内部TestFlightポストアクションを確認。Tracking未確定のまま審査提出しない。
+
+[App Review Guidelines 2.5.18・5.1.3](https://developer.apple.com/app-store/review/guidelines/) · [広告レビューセンター](https://support.google.com/admob/answer/7672109)
 
 ## 停止と切り戻し
 
-- 特定の広告が問題なら広告レビューセンターで該当広告をブロックする。配信全体を止める必要がある場合、AdMobで対象バナー広告ユニットを削除すると、そのユニットの配信が無効になる。削除は取り消せず、再開には新しいユニットとアプリ更新が必要。表示済み広告や送信済みリクエストを即座に取り消せる保証はない。
-- クライアントの広告リクエストも止めるには承認バージョンを両方 `nil` に戻し、広告OFFの修正版を配布する。既にインストールされたバイナリのフラグは遠隔変更できない。旧TestFlightビルドの停止は上記手順で進める。公開版の切り戻しはOFFの修正版を申請して行う。
-
-[AdMobの広告ユニット削除](https://support.google.com/admob/answer/3125713)
+承認バージョンを両方 `nil` に戻した広告OFF版を配布する。既存バイナリの承認値は遠隔変更できない。既存0.1.5の管理画面設定を変更して切り戻さない。特定広告の問題は本人が広告レビューセンターで確認する。ユニット削除は不可逆であり、このPRでは行わない。公開後の監視や審査提出・リリースも本人が行う。

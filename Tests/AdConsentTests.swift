@@ -4,6 +4,35 @@ import XCTest
 
 @MainActor
 final class AdConsentTests: XCTestCase {
+    func testInitializationFailureBlocksAdsAndAllowsRetry() async {
+        let client = Client()
+        client.startFails = true
+        let manager = AdConsentManager(client: client)
+        await manager.prepare()
+        XCTAssertFalse(manager.mayLoadBanner)
+        XCTAssertFalse(manager.diagnosticSDKStarted)
+        XCTAssertNotNil(manager.diagnosticError)
+        client.startFails = false
+        await manager.prepare()
+        XCTAssertTrue(manager.mayLoadBanner)
+        XCTAssertEqual(client.calls, ["update", "required", "start", "update", "required", "start"])
+    }
+
+    func testInitializationFailureAfterOptionsDoesNotReportFormFailure() async {
+        let client = Client()
+        client.canRequestAds = false
+        let manager = AdConsentManager(client: client)
+        await manager.prepare()
+        client.canRequestAds = true
+        client.startFails = true
+        await manager.showPrivacyOptions()
+        XCTAssertFalse(manager.mayLoadBanner)
+        XCTAssertFalse(manager.optionsFailed)
+        XCTAssertFalse(manager.diagnosticSDKStarted)
+        XCTAssertEqual(manager.diagnosticStage, "GMA: initialization failed")
+        XCTAssertNotNil(manager.diagnosticError)
+    }
+
     func testUpdateFailureBlocksCachedConsent() async {
         let client = Client()
         client.updateFails = true
@@ -105,6 +134,7 @@ final class AdConsentTests: XCTestCase {
         var calls: [String] = []
         var startPausedExpectation: XCTestExpectation?
         var pendingStart: CheckedContinuation<Void, Never>?
+        var startFails = false
         var updateFails = false
         var formFails = false
         var pauseNextUpdate = false
@@ -136,8 +166,9 @@ final class AdConsentTests: XCTestCase {
             calls.append("options")
             if formFails { throw URLError(.notConnectedToInternet) }
         }
-        func startAds() async {
+        func startAds() async throws {
             calls.append("start")
+            if startFails { throw URLError(.cannotConnectToHost) }
             if let startPausedExpectation {
                 await withCheckedContinuation { continuation in
                     pendingStart = continuation

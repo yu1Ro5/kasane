@@ -1,3 +1,4 @@
+import Foundation
 import GoogleMobileAds
 @preconcurrency import UserMessagingPlatform
 
@@ -19,13 +20,22 @@ struct GoogleAdConsentClient: AdConsentClient {
 
     func presentOptions() async throws { try await ConsentForm.presentPrivacyOptionsForm(from: nil) }
 
-    func startAds() async {
+    func startAds() async throws {
         let configuration = MobileAds.shared.requestConfiguration
+        configuration.coarseLocationCollectionEnabled = false
         configuration.publisherPrivacyPersonalizationState = .disabled
         configuration.setPublisherFirstPartyIDEnabled(false)
         configuration.maxAdContentRating = .general
-        await withCheckedContinuation { continuation in
-            MobileAds.shared.start { _ in continuation.resume() }
+        let initialized = await withCheckedContinuation { continuation in
+            MobileAds.shared.start { status in
+                // This integration uses Google ads only; another adapter cannot authorize requests.
+                continuation.resume(returning: status.adapterStatusesByClassName["GADMobileAds"]?.state == .ready)
+            }
         }
+        guard initialized else { throw InitializationError.notReady }
+    }
+
+    private enum InitializationError: Error {
+        case notReady
     }
 }
