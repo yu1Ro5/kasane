@@ -8,7 +8,7 @@ protocol AdConsentClient {
     func update() async throws
     func presentRequiredForm() async throws
     func presentOptions() async throws
-    func startAds() async throws
+    func startAds() async throws -> [String]
 }
 
 @MainActor
@@ -21,17 +21,17 @@ final class AdConsentManager {
     private(set) var diagnosticStage = "UMP: not started"
     private(set) var diagnosticError: String?
     private(set) var diagnosticCanRequestAds: Bool?
-    private(set) var diagnosticSDKStarted = false
+    private var sdkAdapterDiagnostics: [String]?
+    var sdkStartReturned: Bool { sdkAdapterDiagnostics != nil }
 
     var diagnosticLines: [String] {
         [
             diagnosticStage,
             "UMP canRequestAds: \(diagnosticCanRequestAds.map(String.init) ?? "unknown")",
-            "GMA initialized: \(diagnosticSDKStarted)",
-        ] + (diagnosticError.map { [$0] } ?? [])
+            "GMA start returned: \(sdkStartReturned)",
+        ] + (sdkAdapterDiagnostics ?? []) + (diagnosticError.map { [$0] } ?? [])
     }
     private var didPrepare = false
-    private var startedSDK = false
 
     private let client: any AdConsentClient
 
@@ -112,18 +112,25 @@ final class AdConsentManager {
     private func applyConsent() async throws {
         needsPrivacyOptions = client.needsPrivacyOptions
         diagnosticCanRequestAds = client.canRequestAds
+        guard !Task.isCancelled else {
+            diagnosticStage = "GMA: request preparation cancelled"
+            return
+        }
         guard client.canRequestAds else {
             diagnosticStage = "UMP: ad requests blocked by consent state"
             return
         }
-        if !startedSDK {
+        if !sdkStartReturned {
             diagnosticStage = "GMA: initializing"
-            try await client.startAds()
-            startedSDK = true
-            diagnosticSDKStarted = true
+            sdkAdapterDiagnostics = try await client.startAds()
         }
-        mayLoadBanner = !Task.isCancelled && client.canRequestAds
-        diagnosticCanRequestAds = mayLoadBanner
-        diagnosticStage = mayLoadBanner ? "GMA: ready to request banner" : "UMP: consent no longer permits ads"
+        let consentPermitsAds = client.canRequestAds
+        diagnosticCanRequestAds = consentPermitsAds
+        if Task.isCancelled {
+            diagnosticStage = "GMA: request preparation cancelled"
+            return
+        }
+        mayLoadBanner = consentPermitsAds
+        diagnosticStage = mayLoadBanner ? "GMA: banner request permitted" : "UMP: consent no longer permits ads"
     }
 }

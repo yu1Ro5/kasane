@@ -11,16 +11,16 @@
 | TestFlight 0.2.0 | 検証済みStoreKit sandbox、KASANE App ID、承認バージョンの一致で公式テストバナー `ca-app-pub-3940256099942544/2934735716`。診断とバナータップ無効化を維持 |
 | App Store 0.2.0 | 検証済みStoreKit production、KASANE App ID、承認バージョンの一致で本番ユニット `ca-app-pub-6618364445291146/3680895441` |
 | 未検証・未知環境・ID不一致・バージョン不一致 | OFF。本番でテストIDへ切り替えるフォールバックは設けない |
-| UMP失敗・広告許可なし・SDK初期化待ちまたは失敗 | OFF |
+| UMP失敗・広告許可なし・SDKのstart完了待ち・準備処理の中断 | OFF |
 
 - KASANE App IDは `ca-app-pub-6618364445291146~2260915290`。Google Mobile Ads 13.12.0とUMP 3.1.0をSPMで固定する。SDK更新PR #263は本リリースに含めない。
 - [AdConfiguration.swift](../../Sources/Services/AdConfiguration.swift) の両承認バージョンは `"0.2.0"`。この承認はビルドに含まれ、遠隔変更できない。既存0.1.5のバイナリや管理画面テストモードは変更しない。
-- `GADDelayAppMeasurementInit` を維持する。UMP更新と必要フォームが成功し、`canRequestAds` が真になってからSDKを初期化する。初期化コールバックのGoogle SDK状態がreadyの場合だけ許可し、ロード直前にもUMPを確認する。
+- `GADDelayAppMeasurementInit` を維持する。UMP更新と必要フォームが成功し、`canRequestAds` が真になってからSDKを初期化する。SDKとアダプタの処理完了時、またはSDKの30秒タイムアウト時に `start()` が戻る。完了後にキャンセルと広告許可を確認し、ロード直前にもUMPを確認する。アダプタの `.notReady` や状態一覧の欠落は診断に使う。広告を取得できたかはバナーのロード結果で確認する。
 - 初期化前に `coarseLocationCollectionEnabled = false`、パーソナライズ無効、Publisher first-party ID無効、`maxAdContentRating = .general` を設定する。位置権限による概略位置の自動収集を無効にするが、IP由来の地域推定まで停止するとは断定しない。
 - 広告リクエストにWorkout、HealthKit、AI入力、種目、重量、回数、統計、Replay、履歴を渡さない。ATT要求とIDFA取得のアプリ独自処理はないが、これだけでTrackingなしとは判断しない。
-- ロード中・失敗時は広告の高さを確保しない。同意変更中はバナーを取り外し、完了後の許可を確認する。TestFlightの失敗診断はコピーできる。
+- ロード中・失敗時は広告の高さを確保しない。同意変更中はバナーを取り外し、完了後の許可を確認する。TestFlightでロードに失敗したら「診断情報をコピー」で `GMA start returned`、アダプタ名・状態・説明、`Banner error` を確認する。SDKの自由記述は、確認済みの定型文だけを診断へ含める。
 
-[SDK導入](https://developers.google.com/admob/ios/quick-start) · [公式テスト広告](https://developers.google.com/admob/ios/test-ads) · [UMP](https://developers.google.com/admob/ios/privacy) · [設定API](https://developers.google.com/admob/ios/targeting) · [初期化状態](https://developers.google.com/admob/ios/mediation)
+[SDK導入](https://developers.google.com/admob/ios/quick-start) · [公式テスト広告](https://developers.google.com/admob/ios/test-ads) · [UMP](https://developers.google.com/admob/ios/privacy) · [設定API](https://developers.google.com/admob/ios/targeting) · [start API](https://developers.google.com/admob/ios/api/reference/Classes/GADMobileAds) · [アダプタ状態](https://developers.google.com/admob/ios/api/reference/Enums/GADAdapterInitializationState)
 
 ## AdMobと配信先の現況
 
@@ -59,7 +59,7 @@ SDK付属のManifestは改変しない。上表は固定SDKのローカルManife
 マージ後、本人が以下を実施して証拠を記録する。実機、最終署名済みアーカイブ、管理画面の確認は、このPRのローカルテストだけでは完了しない。
 
 1. TestFlight 0.2.0とビルド番号を照合し、公式テストIDとテスト広告表示を確認。診断とタップ無効化を確認し、テスト表示を確認できなければ終了する。本番広告を検証目的でロード・クリックしない。
-2. UMPの地域別フォーム、拒否、再選択、更新エラー、オフライン、SDK初期化待ち・失敗時を確認。広告ロード中・失敗時・同意変更中に不適切な空白や残存バナーがないことを確認する。
+2. UMPの地域別フォーム、拒否、再選択、更新エラーを確認する。低速・オフラインで、UMPが失敗した場合は広告が表示されないことを確認する。UMPが成功してSDKのstartが戻った場合は、その時点のアダプタ状態と後続のバナーロード結果をそれぞれ記録する。接続を戻し、概要を開き直すかアプリを再起動して公式テスト広告の表示を再確認する。startやロードを待つ間、ロード失敗時、同意変更中に不要な空白や残存バナーがないことも確認する。
 3. 公式テスト広告で観察できる範囲で、更新中の画面遷移、バックグラウンド復帰、同意変更後の停止を確認。本番ユニット固有のGoogle最適化による更新挙動は未検証として区別する。小型端末、Dark Mode、Dynamic Type、VoiceOver、Workout保存、Replayへの影響を確認する。
 4. 「この広告について・報告」、メール報告導線を確認。TestFlightではバナータップを無効にしているため、AdChoicesを開く操作は検証できない。本人が別途許可したDebugの公式テスト広告（`.googleTest`）で、広告別のAdChoices等から利用情報をアプリ内で確認できるか、可能な範囲で検証する。一般的な説明だけでApple 2.5.18を満たしたとは扱わない。テスト広告で確認不能な場合は未確認として収益化を保留する。
 5. 最終署名済みReleaseアーカイブの0.2.0、App ID、SDK固定版、全Manifestと署名を確認し、OrganizerのPrivacy Reportを生成。Googleの開示、実処理、ASC収集ラベル、Tracking申告、広告有無、年齢制限申告と照合する。

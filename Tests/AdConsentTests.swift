@@ -1,16 +1,76 @@
+import GoogleMobileAds
 import XCTest
 
 @testable import KASANE
 
 @MainActor
 final class AdConsentTests: XCTestCase {
+    func testSDKStartAcceptsReadyStatus() async throws {
+        let client = GoogleAdConsentClient { ["GADMobileAds": SDKAdapterStatus(.ready)] }
+        let diagnostics = try await client.startAds()
+        XCTAssertEqual(diagnostics, ["GMA adapter GADMobileAds: ready; Ready"])
+    }
+
+    func testSDKStartAcceptsNotReadyStatus() async throws {
+        let client = GoogleAdConsentClient { ["GADMobileAds": SDKAdapterStatus(.notReady)] }
+        let diagnostics = try await client.startAds()
+        XCTAssertEqual(diagnostics, ["GMA adapter GADMobileAds: notReady; SDK description omitted"])
+    }
+
+    func testSDKStartAcceptsMissingAdapterStatus() async throws {
+        let client = GoogleAdConsentClient { [:] }
+        let diagnostics = try await client.startAds()
+        XCTAssertEqual(diagnostics, ["GMA adapter status: unavailable"])
+    }
+
+    func testConsentRevokedWhileSDKStartsBlocksBanner() async {
+        let client = Client()
+        let paused = expectation(description: "SDK start is pending")
+        client.startPausedExpectation = paused
+        let manager = AdConsentManager(client: client)
+        let preparation = Task { await manager.prepare() }
+        await fulfillment(of: [paused], timeout: 2)
+        client.canRequestAds = false
+        client.pendingStart?.resume()
+        await preparation.value
+        XCTAssertFalse(manager.mayLoadBanner)
+    }
+
+    func testCancellationWhileSDKStartsBlocksBannerUntilConsentIsRechecked() async {
+        let client = Client()
+        let paused = expectation(description: "SDK start is pending")
+        client.startPausedExpectation = paused
+        let manager = AdConsentManager(client: client)
+        let preparation = Task { await manager.prepare() }
+        await fulfillment(of: [paused], timeout: 2)
+        preparation.cancel()
+        client.pendingStart?.resume()
+        await preparation.value
+        XCTAssertFalse(manager.mayLoadBanner)
+        await manager.prepare()
+        XCTAssertTrue(manager.mayLoadBanner)
+        XCTAssertEqual(client.calls, ["update", "required", "start", "update", "required"])
+    }
+
+    private final class SDKAdapterStatus: AdapterStatus {
+        private let reportedState: AdapterInitializationState
+
+        init(_ state: AdapterInitializationState) {
+            reportedState = state
+            super.init()
+        }
+
+        override var state: AdapterInitializationState { reportedState }
+        override var description: String { state == .ready ? "Ready" : "Unreviewed SDK text" }
+    }
+
     func testInitializationFailureBlocksAdsAndAllowsRetry() async {
         let client = Client()
         client.startFails = true
         let manager = AdConsentManager(client: client)
         await manager.prepare()
         XCTAssertFalse(manager.mayLoadBanner)
-        XCTAssertFalse(manager.diagnosticSDKStarted)
+        XCTAssertFalse(manager.sdkStartReturned)
         XCTAssertNotNil(manager.diagnosticError)
         client.startFails = false
         await manager.prepare()
@@ -28,7 +88,7 @@ final class AdConsentTests: XCTestCase {
         await manager.showPrivacyOptions()
         XCTAssertFalse(manager.mayLoadBanner)
         XCTAssertFalse(manager.optionsFailed)
-        XCTAssertFalse(manager.diagnosticSDKStarted)
+        XCTAssertFalse(manager.sdkStartReturned)
         XCTAssertEqual(manager.diagnosticStage, "GMA: initialization failed")
         XCTAssertNotNil(manager.diagnosticError)
     }
@@ -111,10 +171,12 @@ final class AdConsentTests: XCTestCase {
         let preparation = Task { await manager.prepare() }
         await fulfillment(of: [startPaused], timeout: 2)
         XCTAssertFalse(manager.mayLoadBanner)
-        XCTAssertFalse(manager.diagnosticSDKStarted)
+        XCTAssertFalse(manager.sdkStartReturned)
         client.pendingStart?.resume()
         await preparation.value
         XCTAssertTrue(manager.mayLoadBanner)
+        XCTAssertTrue(manager.diagnosticLines.contains("GMA start returned: true"))
+        XCTAssertTrue(manager.diagnosticLines.contains("Test adapter status"))
     }
 
     func testPrivacyOptionsCannotBypassFailedSessionPreparation() async {
@@ -166,7 +228,7 @@ final class AdConsentTests: XCTestCase {
             calls.append("options")
             if formFails { throw URLError(.notConnectedToInternet) }
         }
-        func startAds() async throws {
+        func startAds() async throws -> [String] {
             calls.append("start")
             if startFails { throw URLError(.cannotConnectToHost) }
             if let startPausedExpectation {
@@ -175,6 +237,7 @@ final class AdConsentTests: XCTestCase {
                     startPausedExpectation.fulfill()
                 }
             }
+            return ["Test adapter status"]
         }
     }
 }
