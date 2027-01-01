@@ -12,15 +12,15 @@ enum AdConfiguration: Equatable {
     static let kasaneApplicationID = "ca-app-pub-6618364445291146~2260915290"
 
     // Set each to the exact approved marketing version in a release PR.
-    // AdMob test mode is managed separately from the TestFlight build.
-    private static let testFlightApprovedVersion: String? = "0.1.5"
-    private static let appStoreApprovedVersion: String? = "0.1.5"
+    // Verified TestFlight builds use the official test unit independently of AdMob test mode.
+    private static let testFlightApprovedVersion: String? = "0.2.0"
+    private static let appStoreApprovedVersion: String? = "0.2.0"
 
     var adUnitID: String? {
         switch self {
         case .off, .stub: nil
-        case .googleTest: "ca-app-pub-3940256099942544/2934735716"
-        case .testFlight, .appStore: "ca-app-pub-6618364445291146/3680895441"
+        case .googleTest, .testFlight: "ca-app-pub-3940256099942544/2934735716"
+        case .appStore: "ca-app-pub-6618364445291146/3680895441"
         }
     }
 

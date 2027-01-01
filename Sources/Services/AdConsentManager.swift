@@ -8,7 +8,7 @@ protocol AdConsentClient {
     func update() async throws
     func presentRequiredForm() async throws
     func presentOptions() async throws
-    func startAds() async
+    func startAds() async throws -> [String]
 }
 
 @MainActor
@@ -21,17 +21,17 @@ final class AdConsentManager {
     private(set) var diagnosticStage = "UMP: not started"
     private(set) var diagnosticError: String?
     private(set) var diagnosticCanRequestAds: Bool?
-    private(set) var diagnosticSDKStarted = false
+    private var sdkAdapterDiagnostics: [String]?
+    var sdkStartReturned: Bool { sdkAdapterDiagnostics != nil }
 
     var diagnosticLines: [String] {
         [
             diagnosticStage,
             "UMP canRequestAds: \(diagnosticCanRequestAds.map(String.init) ?? "unknown")",
-            "GMA initialized: \(diagnosticSDKStarted)",
-        ] + (diagnosticError.map { [$0] } ?? [])
+            "GMA start returned: \(sdkStartReturned)",
+        ] + (sdkAdapterDiagnostics ?? []) + (diagnosticError.map { [$0] } ?? [])
     }
     private var didPrepare = false
-    private var startedSDK = false
 
     private let client: any AdConsentClient
 
@@ -64,12 +64,14 @@ final class AdConsentManager {
             }
             try await client.presentRequiredForm()
             try Task.checkCancellation()
-            await applyConsent()
+            try await applyConsent()
             didPrepare = !Task.isCancelled
         } catch {
             // Require a successful update and form flow in this session, even with cached consent.
             mayLoadBanner = false
-            diagnosticStage = "UMP: consent preparation failed"
+            diagnosticStage =
+                diagnosticStage == "GMA: initializing"
+                ? "GMA: initialization failed" : "UMP: consent preparation failed"
             diagnosticCanRequestAds = client.canRequestAds
             let nsError = error as NSError
             diagnosticError = "\(nsError.domain) (\(nsError.code)): \(nsError.localizedDescription)"
@@ -86,34 +88,49 @@ final class AdConsentManager {
         defer { isBusy = false }
         do {
             try await client.presentOptions()
-            guard didPrepare else {
-                diagnosticStage = "UMP: session consent preparation has not succeeded"
-                return
-            }
-            await applyConsent()
         } catch {
             optionsFailed = true
             diagnosticStage = "UMP: privacy options failed"
             let nsError = error as NSError
             diagnosticError = "\(nsError.domain) (\(nsError.code)): \(nsError.localizedDescription)"
+            return
+        }
+        guard didPrepare else {
+            diagnosticStage = "UMP: session consent preparation has not succeeded"
+            return
+        }
+        do {
+            try await applyConsent()
+        } catch {
+            // The form succeeded; do not tell the user that opening privacy settings failed.
+            diagnosticStage = "GMA: initialization failed"
+            let nsError = error as NSError
+            diagnosticError = "\(nsError.domain) (\(nsError.code)): \(nsError.localizedDescription)"
         }
     }
 
-    private func applyConsent() async {
+    private func applyConsent() async throws {
         needsPrivacyOptions = client.needsPrivacyOptions
         diagnosticCanRequestAds = client.canRequestAds
+        guard !Task.isCancelled else {
+            diagnosticStage = "GMA: request preparation cancelled"
+            return
+        }
         guard client.canRequestAds else {
             diagnosticStage = "UMP: ad requests blocked by consent state"
             return
         }
-        if !startedSDK {
+        if !sdkStartReturned {
             diagnosticStage = "GMA: initializing"
-            await client.startAds()
-            startedSDK = true
-            diagnosticSDKStarted = true
+            sdkAdapterDiagnostics = try await client.startAds()
         }
-        mayLoadBanner = !Task.isCancelled && client.canRequestAds
-        diagnosticCanRequestAds = mayLoadBanner
-        diagnosticStage = mayLoadBanner ? "GMA: ready to request banner" : "UMP: consent no longer permits ads"
+        let consentPermitsAds = client.canRequestAds
+        diagnosticCanRequestAds = consentPermitsAds
+        if Task.isCancelled {
+            diagnosticStage = "GMA: request preparation cancelled"
+            return
+        }
+        mayLoadBanner = consentPermitsAds
+        diagnosticStage = mayLoadBanner ? "GMA: banner request permitted" : "UMP: consent no longer permits ads"
     }
 }
