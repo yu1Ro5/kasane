@@ -2875,6 +2875,86 @@ final class KASANETests: XCTestCase {
         XCTAssertFalse(context.hasChanges)
     }
 
+    func testDraftStoreCommitsThreeSetsAndLeavesNothingToSaveOnFinish() throws {
+        let container = try makeContainer()
+        let context = container.mainContext
+        let session = WorkoutSession()
+        let exercise = Exercise(name: "ラットプルダウン", primaryBodyPart: .back)
+        context.insert(session)
+        context.insert(exercise)
+        try context.save()
+        let service = WorkoutExerciseService(context: context)
+        let store = WorkoutDraftStore()
+        let draft = SetEntryDraft(weight: "54", reps: "15")
+
+        store.updatePending(draft, for: exercise.id, in: session.id)
+        let entry = try XCTUnwrap(
+            service.commitCurrentSetIfNeeded(for: exercise, in: session, draftStore: store)
+        )
+        XCTAssertTrue(store.pendingDrafts(for: session.id).isEmpty)
+        for _ in 0..<2 {
+            store.update(draft, for: entry.id, in: session.id)
+            let committed = try service.commitCurrentSetIfNeeded(for: exercise, in: session, draftStore: store)
+            XCTAssertEqual(committed?.id, entry.id)
+        }
+
+        // 保存直後の再操作や、種目画面から戻るときには、追加するDraftが残っていない。
+        XCTAssertNil(try service.commitCurrentSetIfNeeded(for: exercise, in: session, draftStore: store))
+        XCTAssertTrue(store.drafts(for: session.id).isEmpty)
+        let summary = try WorkoutSessionService(context: context).finish(
+            session, drafts: store.drafts(for: session.id)
+        )
+        let verificationContext = ModelContext(container)
+        let persisted = try XCTUnwrap(verificationContext.fetch(FetchDescriptor<WorkoutSession>()).first)
+        let history = try XCTUnwrap(WorkoutHistoryRowContent(session: persisted))
+        XCTAssertEqual(summary.setCount, 3)
+        XCTAssertEqual(history.setCount, 3)
+        XCTAssertEqual(history.totalVolume, 2_430)
+        let backup = try KASANEBackupExporter(container: container).makeBackup()
+        XCTAssertEqual(backup.workouts.first?.exerciseEntries.first?.sets.count, 3)
+    }
+
+    func testDraftStoreRetainsInvalidInputAndBothFirstAndLaterFailedSaves() throws {
+        struct SaveError: Error {}
+        let container = try makeContainer()
+        let context = container.mainContext
+        let session = WorkoutSession()
+        let exercise = Exercise(name: "ラットプルダウン", primaryBodyPart: .back)
+        context.insert(session)
+        context.insert(exercise)
+        try context.save()
+        let service = WorkoutExerciseService(context: context)
+        let failingService = WorkoutExerciseService(context: context, save: { throw SaveError() })
+        let store = WorkoutDraftStore()
+        let invalid = SetEntryDraft(weight: "", reps: "15")
+        let valid = SetEntryDraft(weight: "54", reps: "15")
+
+        store.updatePending(invalid, for: exercise.id, in: session.id)
+        XCTAssertNil(try service.commitCurrentSetIfNeeded(for: exercise, in: session, draftStore: store))
+        XCTAssertEqual(store.pendingDraft(for: exercise.id, in: session.id), invalid)
+
+        store.updatePending(valid, for: exercise.id, in: session.id)
+        XCTAssertThrowsError(
+            try failingService.commitCurrentSetIfNeeded(for: exercise, in: session, draftStore: store)
+        )
+        XCTAssertEqual(store.pendingDraft(for: exercise.id, in: session.id), valid)
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<ExerciseEntry>()), 0)
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<SetEntry>()), 0)
+
+        let entry = try XCTUnwrap(
+            service.commitCurrentSetIfNeeded(for: exercise, in: session, draftStore: store)
+        )
+        store.update(valid, for: entry.id, in: session.id)
+        XCTAssertThrowsError(
+            try failingService.commitCurrentSetIfNeeded(for: exercise, in: session, draftStore: store)
+        )
+        XCTAssertEqual(store.draft(for: entry.id, in: session.id), valid)
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<SetEntry>()), 1)
+        XCTAssertNotNil(try service.commitCurrentSetIfNeeded(for: exercise, in: session, draftStore: store))
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<SetEntry>()), 2)
+        XCTAssertTrue(store.drafts(for: session.id).isEmpty)
+    }
+
     /// テスト概要: 空または片方だけ入力されたDraftを確定しようとする。
     /// 期待値: 不完全なSetも空のExerciseEntryも保存されない。
     func testCommittingCurrentSetIgnoresEmptyAndIncompleteDrafts() throws {

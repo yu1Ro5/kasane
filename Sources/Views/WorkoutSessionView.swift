@@ -417,23 +417,9 @@ struct WorkoutSessionView: View {
     private func commitCurrentSetIfNeeded(for exerciseID: UUID) {
         guard let exercise = exercises.first(where: { $0.id == exerciseID }) else { return }
 
-        let existingEntry = sortedEntries.first { $0.exercise?.id == exerciseID }
-        let draft =
-            existingEntry.map {
-                draftStore.draft(for: $0.id, in: session.id)
-            } ?? draftStore.pendingDraft(for: exerciseID, in: session.id)
-
         do {
-            guard
-                let committedEntry = try WorkoutExerciseService(context: modelContext)
-                    .commitCurrentSetIfNeeded(draft: draft, for: exercise, in: session)
-            else { return }
-
-            if existingEntry != nil {
-                draftStore.removeDraft(for: committedEntry.id, in: session.id)
-            } else {
-                draftStore.removePendingDraft(for: exerciseID, in: session.id)
-            }
+            try WorkoutExerciseService(context: modelContext)
+                .commitCurrentSetIfNeeded(for: exercise, in: session, draftStore: draftStore)
         } catch {
             errorTitle = "セットを保存できませんでした"
             errorMessage = error.localizedDescription

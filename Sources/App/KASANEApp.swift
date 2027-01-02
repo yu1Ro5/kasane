@@ -58,6 +58,8 @@ private enum AppModelContainer {
         )
         if fixtureName(in: arguments) == "workout-set-layout" {
             try insertWorkoutSetLayoutFixture(into: container.mainContext)
+        } else if fixtureName(in: arguments) == "workout-candidate-entry" {
+            try insertWorkoutCandidateEntryFixture(into: container.mainContext)
         } else if fixtureName(in: arguments) == "workout-insight-no-improvement" {
             try insertWorkoutInsightNoImprovementFixture(into: container.mainContext)
         } else if fixtureName(in: arguments) == "personal-record" {
@@ -263,6 +265,26 @@ private enum AppModelContainer {
                 )
             )
         }
+        try context.save()
+    }
+
+    private static func insertWorkoutCandidateEntryFixture(into context: ModelContext) throws {
+        guard let exerciseID = UUID(uuidString: "00000000-0000-4000-8000-000000000009") else {
+            throw FixtureError.invalidIdentifier
+        }
+        let exercise = Exercise(id: exerciseID, name: "ショルダープレス", primaryBodyPart: .shoulders)
+        let previous = WorkoutSession(
+            startedAt: Date(timeIntervalSince1970: 1_766_793_600),
+            endedAt: Date(timeIntervalSince1970: 1_766_797_200)
+        )
+        let current = WorkoutSession(startedAt: Date(timeIntervalSince1970: 1_767_225_600))
+        let entry = ExerciseEntry(workoutSession: previous, exercise: exercise, order: 0)
+        context.insert(exercise)
+        context.insert(previous)
+        context.insert(current)
+        context.insert(entry)
+        context.insert(SetEntry(exerciseEntry: entry, order: 0, weightKg: 54, reps: 15))
+        context.insert(SetEntry(exerciseEntry: entry, order: 1, weightKg: 50, reps: 10))
         try context.save()
     }
 

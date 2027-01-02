@@ -419,64 +419,135 @@ final class KASANEUIRegressionTests: XCTestCase {
         field.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5)).tap()
     }
 
-    /// 回数候補が回数欄だけに表示され、現在のDraftまたは保存済みSetだけを置換することを確認する。
+    /// 未記録の種目で履歴候補から3セットを追加し、空の入力欄を残して終了する。
     @MainActor
-    func testWorkoutRepSuggestionsApplyToFocusedInput() throws {
-        let app = launchApp(additionalArguments: ["--fixture", "workout-set-layout"])
-        app.tabBars.buttons["ワークアウト"].tap()
-        app.buttons["current-exercise-\(workoutSeatedRowExerciseID)"].tap()
-
-        let draftWeight = app.textFields["draft-weight-input-\(workoutSeatedRowEntryID)"]
-        let draftReps = app.textFields["draft-reps-input-\(workoutSeatedRowEntryID)"]
-        XCTAssertTrue(draftWeight.waitForExistence(timeout: 10))
-        draftWeight.tap()
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["rep-suggestion-10"].exists)
-        XCTAssertEqual(draftWeight.value as? String, "0")
-        XCTAssertTrue(app.buttons["weight-suggestion-42.5"].waitForExistence(timeout: 5))
+    func testWorkoutCandidatesRecordThreeSetsAndAllowCompletion() {
+        let app = openWorkoutCandidateExercise()
+        let keyboard = app.keyboards.firstMatch
+        let firstWeight = app.textFields["セット1の重量kg"]
+        XCTAssertTrue(firstWeight.waitForExistence(timeout: 5))
+        firstWeight.tap()
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+        let weight = app.buttons["weight-suggestion-54"]
+        let reps = app.buttons["rep-suggestion-15"]
+        XCTAssertTrue(weight.waitForExistence(timeout: 5))
         XCTAssertEqual(
             app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "weight-suggestion-")).count,
             4
         )
-        XCTAssertLessThan(
-            app.buttons["weight-suggestion-42.5"].frame.minX,
-            app.buttons["weight-suggestion-40"].frame.minX)
-        app.buttons["weight-suggestion-42.5"].tap()
-        XCTAssertEqual(draftWeight.value as? String, "42.5")
-        XCTAssertTrue(app.buttons["次へ"].exists)
-        XCTAssertTrue(app.buttons["完了"].exists)
+        XCTAssertLessThan(app.buttons["weight-suggestion-50"].frame.minX, weight.frame.minX)
 
-        draftReps.tap()
-        XCTAssertFalse(app.buttons["weight-suggestion-42.5"].exists)
-        for reps in [10, 8, 12, 15] {
-            XCTAssertTrue(app.buttons["rep-suggestion-\(reps)"].waitForExistence(timeout: 5))
+        for number in 1...3 {
+            weight.tap()
+            XCTAssertTrue(reps.waitForExistence(timeout: 5))
+            XCTAssertEqual(app.textFields["セット\(number)の重量kg"].value as? String, "54")
+            XCTAssertTrue(keyboard.exists)
+            if number == 1 {
+                XCTAssertEqual(
+                    app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "rep-suggestion-")).count,
+                    4
+                )
+                XCTAssertLessThan(app.buttons["rep-suggestion-10"].frame.minX, reps.frame.minX)
+            }
+
+            reps.tap()
+            XCTAssertTrue(weight.waitForExistence(timeout: 5))
+            XCTAssertTrue(keyboard.exists)
+            XCTAssertEqual(app.textFields["セット\(number)の回数"].value as? String, "15")
+            let nextWeight = app.textFields["セット\(number + 1)の重量kg"]
+            XCTAssertEqual(nextWeight.value as? String, "0")
+            XCTAssertTrue(nextWeight.isHittable)
         }
-        XCTAssertEqual(
-            app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "rep-suggestion-")).count,
-            4
-        )
-        XCTAssertLessThan(
-            app.buttons["rep-suggestion-8"].frame.minX,
-            app.buttons["rep-suggestion-10"].frame.minX)
-        let suggestions = app.scrollViews["workout-suggestions"]
-        if !app.buttons["rep-suggestion-12"].isHittable { suggestions.swipeLeft() }
-        app.buttons["rep-suggestion-12"].tap()
-        XCTAssertEqual(draftReps.value as? String, "12")
-        if !app.buttons["rep-suggestion-10"].isHittable { suggestions.swipeRight() }
-        app.buttons["rep-suggestion-10"].tap()
-        XCTAssertEqual(draftReps.value as? String, "10")
+        XCTAssertEqual(app.textFields["セット4の回数"].value as? String, "0")
+        let attachment = XCTAttachment(screenshot: takeStableScreenshot(app))
+        attachment.name = "workout-candidates-after-three-sets"
+        attachment.lifetime = .keepAlways
+        add(attachment)
 
-        let savedReps = app.textFields.matching(
-            NSPredicate(format: "label == 'セット1の回数'")
-        ).firstMatch
-        XCTAssertTrue(savedReps.exists)
-        savedReps.tap()
-        if !app.buttons["rep-suggestion-12"].isHittable { suggestions.swipeLeft() }
-        app.buttons["rep-suggestion-12"].tap()
-        XCTAssertEqual(savedReps.value as? String, "12")
-        XCTAssertEqual(draftReps.value as? String, "10")
+        app.navigationBars.buttons["ワークアウト"].tap()
+        app.buttons["終了"].tap()
+        let save = app.buttons["終了して保存"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["記録済み: 1種目・3セット"].exists)
+        save.tap()
+        XCTAssertTrue(app.staticTexts["今日も積み重ねました"].waitForExistence(timeout: 10))
+    }
+
+    @MainActor
+    func testWorkoutRepsCandidateKeepsInvalidDraftAndRepeatedTapsSaveOnlyOneSet() {
+        let app = openWorkoutCandidateExercise()
+        let pendingReps = app.textFields["セット1の回数"]
+        XCTAssertTrue(pendingReps.waitForExistence(timeout: 5))
+        pendingReps.tap()
+        let reps = app.buttons["rep-suggestion-15"]
+        XCTAssertTrue(reps.waitForExistence(timeout: 5))
+        reps.tap()
+        XCTAssertTrue(app.staticTexts["draft-validation-message"].waitForExistence(timeout: 5))
+        XCTAssertEqual(pendingReps.value as? String, "15")
+        XCTAssertTrue(reps.exists)
+        XCTAssertFalse(app.textFields["セット2の重量kg"].exists)
+
+        app.textFields["セット1の重量kg"].tap()
+        let weight = app.buttons["weight-suggestion-54"]
+        XCTAssertTrue(weight.waitForExistence(timeout: 5))
+        weight.tap()
+        XCTAssertTrue(reps.waitForExistence(timeout: 5))
+        reps.doubleTap()
+        XCTAssertTrue(app.textFields["セット2の重量kg"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.textFields["セット1の回数"].value as? String, "15")
+        XCTAssertFalse(app.textFields["セット3の重量kg"].exists)
+    }
+
+    /// 確定済みセットの候補は値だけを変更し、既存の「完了」で保存する。
+    @MainActor
+    func testWorkoutCandidatesAllowEditingSavedSetWithoutAddingAnother() {
+        let app = launchApp(additionalArguments: ["--fixture", "workout-set-layout"])
+        app.tabBars.buttons["ワークアウト"].tap()
+        app.buttons["current-exercise-\(workoutSeatedRowExerciseID)"].tap()
+
+        let weight = app.textFields["セット1の重量kg"]
+        let reps = app.textFields["セット1の回数"]
+        XCTAssertTrue(weight.waitForExistence(timeout: 5))
+        weight.tap()
+        let weightCandidate = app.buttons["weight-suggestion-50"]
+        XCTAssertTrue(weightCandidate.waitForExistence(timeout: 5))
+        weightCandidate.tap()
+        XCTAssertEqual(weight.value as? String, "50")
+        XCTAssertTrue(weightCandidate.exists)
+
+        reps.tap()
+        let repsCandidate = app.buttons["rep-suggestion-12"]
+        XCTAssertTrue(repsCandidate.waitForExistence(timeout: 5))
+        repsCandidate.tap()
+        XCTAssertEqual(reps.value as? String, "12")
+        XCTAssertTrue(repsCandidate.exists)
         XCTAssertTrue(app.buttons["次へ"].exists)
-        XCTAssertTrue(app.buttons["完了"].exists)
+        app.buttons["完了"].tap()
+
+        app.navigationBars.buttons["ワークアウト"].tap()
+        app.buttons["current-exercise-\(workoutSeatedRowExerciseID)"].tap()
+        XCTAssertTrue(weight.waitForExistence(timeout: 5))
+        XCTAssertEqual(weight.value as? String, "50")
+        XCTAssertEqual(reps.value as? String, "12")
+        XCTAssertEqual(app.textFields["セット4の重量kg"].value as? String, "0")
+        XCTAssertFalse(app.textFields["セット5の重量kg"].exists)
+    }
+
+    @MainActor
+    private func openWorkoutCandidateExercise() -> XCUIApplication {
+        let app = launchApp(additionalArguments: ["--fixture", "workout-candidate-entry"])
+        app.tabBars.buttons["ワークアウト"].tap()
+        let searchButton = app.buttons["workout-exercise-search-button"]
+        XCTAssertTrue(scrollToHittable(searchButton, in: app))
+        searchButton.tap()
+        let search = app.textFields["workout-exercise-search-field"]
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("ショルダー")
+        let exercise = app.buttons["available-exercise-\(workoutShoulderPressExerciseID)"]
+        XCTAssertTrue(exercise.waitForExistence(timeout: 5))
+        exercise.tap()
+        return app
     }
 
     @MainActor
